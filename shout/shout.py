@@ -50,9 +50,11 @@ class Shout:
         top.pack(fill="x")
         self.brand_logo = tk.PhotoImage(data=TEAM_DUCK_LOGO).subsample(2, 2)
         root.iconphoto(True, self.brand_logo)
-        ttk.Label(top, image=self.brand_logo).pack(side="left", padx=(0, 10))
-        ttk.Label(top, text="SHOUT", style="Brand.TLabel",
-                  font=("Helvetica", 32, "bold")).pack(side="left", padx=(0, 24))
+        brand = ttk.Frame(top)
+        brand.pack(side="left", padx=(0, 22))
+        ttk.Label(brand, image=self.brand_logo, style="Brand.TLabel").pack()
+        ttk.Label(brand, text="SHOUT", style="Brand.TLabel",
+                  font=("Helvetica", 25, "bold")).pack(pady=(1, 0))
         self.select = ttk.Combobox(top, state="readonly", width=27)
         self.select.pack(side="left")
         self.select.bind("<<ComboboxSelected>>", self.configure_channels)
