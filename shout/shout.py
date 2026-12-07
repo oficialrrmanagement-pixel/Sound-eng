@@ -24,9 +24,37 @@ def words(value):
     return re.findall(r"[^\W_]+", value)
 
 
+SPOKEN_LETTERS = {
+    "f": {"f", "efe", "ef"}, "o": {"o", "oh", "ou"}, "h": {"h", "aga", "aitch"},
+    "r": {"r", "erre", "ar"}, "p": {"p", "pe", "pi"}, "a": {"a", "ah", "ei"},
+    "i": {"i", "ai"}, "m": {"m", "eme", "em"}, "s": {"s", "esse", "es"},
+    "c": {"c", "ce", "si"}, "d": {"d", "de", "di"}, "e": {"e", "eh"},
+    "l": {"l", "ele", "el"}, "x": {"x", "xis", "ex"},
+}
+
+
 def matches(sentence, expression):
-    needle = words(expression)
-    return bool(needle) and f" {' '.join(needle)} " in f" {' '.join(words(sentence))} "
+    spoken = words(sentence)
+    configured = words(expression)
+    if not configured:
+        return False
+
+    spelling = "".join(configured)
+    is_acronym = (
+        2 <= len(spelling) <= 6 and
+        (expression.strip().isupper() and len(configured) == 1
+         or len(configured) > 1 and all(len(part) == 1 for part in configured)
+         or spelling in {"foh", "roh", "pa", "di", "rf", "iem", "lx"})
+    )
+    if is_acronym:
+        if spelling in spoken:
+            return True
+        aliases = [SPOKEN_LETTERS.get(letter, {letter}) for letter in spelling]
+        return any(all(token in variants for token, variants in zip(spoken[offset:offset+len(aliases)], aliases))
+                   for offset in range(len(spoken) - len(aliases) + 1))
+
+    width = len(configured)
+    return any(spoken[offset:offset+width] == configured for offset in range(len(spoken) - width + 1))
 
 
 class Shout:
@@ -40,6 +68,8 @@ class Shout:
         self.events = queue.SimpleQueue()
         self.history = []
         self.pending = []
+        self.alert_terms = ()
+        self.vocab_terms = ()
         self.alert_until = 0
         self.generation = 0
         self.model = None
@@ -103,10 +133,15 @@ class Shout:
         ttk.Label(right, text="Uma por linha. Edição em direto.").pack(anchor="w")
         self.keywords = tk.Text(right, width=27, height=10, padx=8, pady=8, **self.editor_colors)
         self.keywords.pack(fill="both", expand=True)
-        ttk.Label(right, text="Vocabulário técnico para o reconhecimento\nUma expressão por linha").pack(anchor="w", pady=(12, 0))
+        self.keywords.bind("<<Modified>>", self.update_alert_terms)
+        self.keywords.edit_modified(False)
+        ttk.Button(right, text="Testar alerta", command=self.test_alert).pack(anchor="w", pady=(5, 0))
+        ttk.Label(right, text="Vocabulário técnico para o reconhecimento\nUma expressão por linha. Edição em direto.").pack(anchor="w", pady=(12, 0))
         self.vocab = tk.Text(right, width=27, height=6, padx=8, pady=8, **self.editor_colors)
         self.vocab.pack(fill="x")
         self.vocab.insert("1.0", "FOH\nfront of house\nmonitor mix\nsoundcheck\nstage left\nstage right\ntalkback")
+        self.vocab.bind("<<Modified>>", self.update_vocab_terms)
+        self.update_vocab_terms()
         self.refresh()
         self.tick()
 
@@ -229,14 +264,13 @@ class Shout:
         if not self.active_routes:
             messagebox.showinfo("Team Duck SHOUT", "Ativa pelo menos um canal.")
             return
-        vocab = " ".join(self.vocab.get("1.0", "end").split())
         self.stop_event = threading.Event()
         self.start_button.configure(text="Parar")
         self.refresh_button.configure(state="disabled")
         self.status.set("A preparar o reconhecimento. Na primeira utilização, o modelo é descarregado.")
-        threading.Thread(target=self.capture, args=(vocab, self.stop_event), daemon=True).start()
+        threading.Thread(target=self.capture, args=(self.stop_event,), daemon=True).start()
 
-    def capture(self, vocab, stop):
+    def capture(self, stop):
         packets = queue.Queue(maxsize=250)
         channels = range(len(self.channels))
         rates = {}
@@ -283,8 +317,10 @@ class Shout:
                     factor = math.gcd(rate, 16000)
                     pcm = resample_poly(audio, 16000 // factor, rate // factor).astype(np.float32)
                     options = dict(language="pt", translate=False, no_context=True)
-                    if vocab:
-                        options["initial_prompt"] = f"Conversa em português de Portugal. Termos técnicos: {vocab}."
+                    terms = tuple(dict.fromkeys((*self.alert_terms, *self.vocab_terms)))
+                    prompt = ", ".join(terms)[:400].strip(", ")
+                    if prompt:
+                        options["initial_prompt"] = f"Conversa em português de Portugal. Termos técnicos: {prompt}."
                     segments = self.model.transcribe(pcm, **options)
                     sentence = " ".join(segment.text.strip() for segment in segments).strip()
                     if sentence:
@@ -367,6 +403,27 @@ class Shout:
                 decoder.join()
             self.events.put(("stopped",))
 
+    def update_alert_terms(self, _=None):
+        if not self.keywords.edit_modified():
+            return
+        self.keywords.edit_modified(False)
+        content = self.keywords.get("1.0", "end")
+        self.alert_terms = tuple(term.strip() for term in re.split(r"[,;\n]+", content) if words(term))
+
+    def update_vocab_terms(self, _=None):
+        if not self.vocab.edit_modified():
+            return
+        self.vocab.edit_modified(False)
+        content = self.vocab.get("1.0", "end")
+        self.vocab_terms = tuple(term.strip() for term in re.split(r"[,;\n]+", content) if words(term))
+
+    def test_alert(self):
+        if not self.alert_terms:
+            messagebox.showinfo("Team Duck SHOUT", "Escreve pelo menos uma palavra de alerta.")
+            return
+        self.pending.insert(0, ("Teste de alerta", "#8ce94b", self.alert_terms[0]))
+        self.alert_until = 0
+
     def tick(self):
         for _ in range(100):
             try:
@@ -386,7 +443,7 @@ class Shout:
                 self.chat.insert("end", f"{sentence}\n\n")
                 self.chat.configure(state="disabled")
                 self.chat.see("end")
-                if any(matches(sentence, term) for term in self.keywords.get("1.0", "end").splitlines()):
+                if any(matches(sentence, term) for term in self.alert_terms):
                     self.pending.append((label, color.get(), sentence))
             elif kind in ("status", "error"):
                 self.status.set(payload[0])
@@ -407,7 +464,8 @@ class Shout:
             else:
                 self.alert.pack_forget()
         if self.alert_until > now:
-            self.alert.configure(highlightbackground="#ff394b" if int(now * 4) % 2 else "#14251a")
+            border = "#ff394b" if int(now * 4) % 2 else "#14251a"
+            self.alert.configure(highlightbackground=border, highlightcolor=border)
         self.root.after(70, self.tick)
 
     def clear(self):
