@@ -177,7 +177,7 @@ class Shout:
         right.configure(style="Panel.TFrame")
         main.add(right, weight=0)
         ttk.Label(right, text="Palavras e expressões de alerta").pack(anchor="w")
-        ttk.Label(right, text="Uma por linha. Edição em direto.").pack(anchor="w")
+        ttk.Label(right, text="Uma por linha. Usa | para variantes.").pack(anchor="w")
         self.keywords = tk.Text(right, width=27, height=10, padx=8, pady=8, **self.editor_colors)
         self.keywords.pack(fill="both", expand=True)
         self.keywords.bind("<<Modified>>", self.update_alert_terms)
@@ -378,7 +378,10 @@ class Shout:
         channels = range(len(self.channels))
         rates = {}
         streams = {}
-        stream_errors = set()
+        last_audio = {}
+        next_retry = {}
+        reported_errors = set()
+        last_queue_warning = 0
         configured_routes = {}
         phrases = {idx: [] for idx in channels}
         silence = {idx: 0 for idx in channels}
@@ -388,6 +391,9 @@ class Shout:
 
         def make_callback(device, rate):
             def callback(audio, frames, timing, status):
+                nonlocal last_queue_warning
+                now = time.monotonic()
+                last_audio[device] = now
                 active = [(idx, port) for idx, source, port in self.active_routes
                           if source == device and port < audio.shape[1]]
                 if not active:
@@ -397,7 +403,9 @@ class Shout:
                     packets.put_nowait((self.generation, device, rate, active,
                                         audio[:, columns].copy(), time.time()))
                 except queue.Full:
-                    self.events.put(("status", "Captação sobrecarregada. Reduz o número de canais ativos."))
+                    if now - last_queue_warning >= 3:
+                        last_queue_warning = now
+                        self.events.put(("status", "A captação perdeu áudio. Reduz os canais ativos ou escolhe Small."))
             return callback
 
         def send(idx, generation):
@@ -409,6 +417,12 @@ class Shout:
             phrases[idx].clear()
             silence[idx] = 0
             preroll[idx].clear()
+
+        def close_input(stream):
+            try:
+                stream.close()
+            except sd.PortAudioError:
+                pass
 
         def decode():
             while True:
@@ -465,24 +479,47 @@ class Shout:
                         send(idx, generation)
                 configured_routes = desired
                 requested_devices = {device for device, _ in desired.values()}
-                stream_errors.intersection_update(requested_devices)
+                now = time.monotonic()
                 for device in streams.keys() - requested_devices:
-                    streams.pop(device).close()
-                for device in requested_devices - streams.keys() - stream_errors:
+                    close_input(streams.pop(device))
+                reported_errors.intersection_update(requested_devices)
+                for device, stream in tuple(streams.items()):
+                    if stream.active and now - last_audio.get(device, now) < 3:
+                        continue
+                    close_input(streams.pop(device))
+                    for idx, (source, _) in desired.items():
+                        if source == device:
+                            send(idx, generation)
+                    reported_errors.add(device)
+                    next_retry[device] = now + 2
+                    self.events.put(("status", f'Sem ligação a {self.devices[device]["name"]}. A tentar recuperar.'))
+                for device in requested_devices - streams.keys():
+                    if now < next_retry.get(device, 0):
+                        continue
                     info = self.devices[device]
-                    rate = round(info["default_samplerate"])
                     stream = None
                     try:
+                        current = sd.query_devices(device)
+                        if current["name"] != info["name"] or current["max_input_channels"] != info["max_input_channels"]:
+                            raise sd.PortAudioError("O dispositivo mudou de posição. Atualiza as entradas.")
+                        rate = round(current["default_samplerate"])
                         stream = sd.InputStream(device=device, channels=info["max_input_channels"],
                                                 samplerate=rate, blocksize=round(rate * .08),
                                                 dtype="float32", callback=make_callback(device, rate))
+                        last_audio[device] = time.monotonic()
                         stream.start()
                         streams[device] = stream
+                        next_retry.pop(device, None)
+                        if device in reported_errors:
+                            reported_errors.discard(device)
+                            self.events.put(("status", f'Entrada recuperada: {info["name"]}.'))
                     except sd.PortAudioError as error:
                         if stream is not None:
-                            stream.close()
-                        stream_errors.add(device)
-                        self.events.put(("status", f'Erro na entrada {info["name"]}: {error}'))
+                            close_input(stream)
+                        next_retry[device] = now + 3
+                        if device not in reported_errors:
+                            reported_errors.add(device)
+                            self.events.put(("status", f'Entrada indisponível: {info["name"]}. A tentar recuperar. {error}'))
                 try:
                     packet_generation, device, rate, active, audio, timestamp = packets.get(timeout=.12)
                 except queue.Empty:
@@ -514,10 +551,7 @@ class Shout:
             self.events.put(("error", str(error)))
         finally:
             for stream in streams.values():
-                try:
-                    stream.close()
-                except sd.PortAudioError as error:
-                    self.events.put(("status", f"Erro ao fechar entrada: {error}"))
+                close_input(stream)
             if decoder:
                 jobs.put(None)
                 decoder.join()
@@ -528,7 +562,7 @@ class Shout:
             return
         self.keywords.edit_modified(False)
         content = self.keywords.get("1.0", "end")
-        self.alert_terms = tuple(term.strip() for term in re.split(r"[,;\n]+", content) if words(term))
+        self.alert_terms = tuple(term.strip() for term in re.split(r"[,;|\n]+", content) if words(term))
 
     def update_vocab_terms(self, _=None):
         if not self.vocab.edit_modified():
