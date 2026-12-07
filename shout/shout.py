@@ -1,4 +1,6 @@
+import csv
 import datetime as dt
+import json
 
 TEAM_DUCK_LOGO = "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"
 import math
@@ -78,6 +80,9 @@ class Shout:
         root.geometry("1220x720")
         self.events = queue.SimpleQueue()
         self.history = []
+        self.meters = []
+        self.levels = {}
+        self.clip_until = {}
         self.pending = []
         self.alert_terms = ()
         self.vocab_terms = ()
@@ -90,6 +95,7 @@ class Shout:
         self.active_routes = ()
         self.input_options = {}
         self.channel_buttons = []
+        self.channel_color_buttons = []
         self.channel_count = tk.StringVar(value="0 canais ativos")
         top = ttk.Frame(root, padding=12)
         top.pack(fill="x")
@@ -106,6 +112,8 @@ class Shout:
         self.start_button.pack(side="left")
         ttk.Button(top, text="Limpar chat", command=self.clear).pack(side="right")
         ttk.Button(top, text="Exportar chat", command=self.export).pack(side="right")
+        ttk.Button(top, text="Abrir patch", command=self.load_patch).pack(side="left", padx=(8, 0))
+        ttk.Button(top, text="Guardar patch", command=self.save_patch).pack(side="left")
         self.status = tk.StringVar()
         ttk.Label(root, textvariable=self.status, padding=(12, 0, 12, 8)).pack(fill="x")
         main = ttk.Panedwindow(root, orient="horizontal")
@@ -146,7 +154,10 @@ class Shout:
         self.keywords.pack(fill="both", expand=True)
         self.keywords.bind("<<Modified>>", self.update_alert_terms)
         self.keywords.edit_modified(False)
-        ttk.Button(right, text="Testar alerta", command=self.test_alert).pack(anchor="w", pady=(5, 0))
+        alert_controls = ttk.Frame(right, style="Panel.TFrame")
+        alert_controls.pack(fill="x", pady=(5, 0))
+        ttk.Button(alert_controls, text="Testar alerta", command=self.test_alert).pack(side="left")
+        ttk.Button(alert_controls, text="Confirmar", command=self.acknowledge_alert).pack(side="left", padx=(5, 0))
         ttk.Label(right, text="Vocabulário técnico para o reconhecimento\nUma expressão por linha. Edição em direto.").pack(anchor="w", pady=(12, 0))
         self.vocab = tk.Text(right, width=27, height=6, padx=8, pady=8, **self.editor_colors)
         self.vocab.pack(fill="x")
@@ -169,6 +180,8 @@ class Shout:
         style.configure("Brand.TLabel", background="#07100b", foreground="#8ce94b")
         style.configure("TButton", padding=(9, 6), borderwidth=1)
         style.configure("Accent.TButton", background="#8ce94b", foreground="#11230c")
+        style.configure("Signal.Horizontal.TProgressbar", background="#8ce94b")
+        style.configure("Clip.Horizontal.TProgressbar", background="#ff394b")
         style.map("TButton", background=[("active", "#24432b")])
         style.map("Accent.TButton", background=[("active", "#adf578"), ("disabled", "#263b2b")])
         style.map("TCombobox", fieldbackground=[("readonly", "#101d15")],
@@ -233,7 +246,13 @@ class Shout:
                 selector.set(default)
             self.channels.append((enabled, name, color))
             self.channel_buttons.append(control)
+            self.channel_color_buttons.append(button)
             self.channel_selectors.append(selector)
+            meter = ttk.Progressbar(row, maximum=60, style="Signal.Horizontal.TProgressbar")
+            meter.grid(row=2, column=1, columnspan=2, sticky="ew", pady=(2, 1))
+            level = ttk.Label(row, text="—", width=8, anchor="e")
+            level.grid(row=2, column=3, sticky="e")
+            self.meters.append((meter, level))
 
     def assign_channel(self, index):
         self.channels[index][0].set(True)
@@ -391,6 +410,7 @@ class Shout:
                         continue
                     rates[idx] = rate
                     samples = audio[:, column]
+                    self.levels[idx] = (time.monotonic(), float(np.max(np.abs(samples))))
                     voiced = np.sqrt(np.mean(samples * samples)) >= .003
                     if voiced and not phrases[idx]:
                         started[idx] = timestamp
@@ -428,6 +448,10 @@ class Shout:
         content = self.vocab.get("1.0", "end")
         self.vocab_terms = tuple(term.strip() for term in re.split(r"[,;\n]+", content) if words(term))
 
+    def acknowledge_alert(self):
+        self.alert_until = 0
+        self.alert.pack_forget()
+
     def test_alert(self):
         if not self.alert_terms:
             messagebox.showinfo("Team Duck SHOUT", "Escreve pelo menos uma palavra de alerta.")
@@ -447,13 +471,15 @@ class Shout:
                 _, name, color = self.channels[idx]
                 label = name.get().strip() or f"Canal {idx+1}"
                 clock = dt.datetime.fromtimestamp(timestamp).strftime("%H:%M:%S")
-                self.history.append(f"{clock}  {label}  {sentence}")
+                self.history.append((clock, label, sentence))
+                follow = self.chat.yview()[1] >= .98
                 self.chat.configure(state="normal")
                 self.chat.tag_configure(color.get(), foreground=color.get())
                 self.chat.insert("end", f"{clock}  {label}\n", color.get())
                 self.chat.insert("end", f"{sentence}\n\n")
                 self.chat.configure(state="disabled")
-                self.chat.see("end")
+                if follow:
+                    self.chat.see("end")
                 if any(matches(sentence, term) for term in self.alert_terms):
                     self.pending.append((label, color.get(), sentence))
             elif kind in ("status", "error"):
@@ -466,6 +492,7 @@ class Shout:
                 self.refresh_button.configure(state="normal")
                 self.status.set("Captação parada.")
         now = time.monotonic()
+        self.update_meters(now)
         if now >= self.alert_until:
             if self.pending:
                 label, color, sentence = self.pending.pop(0)
@@ -479,6 +506,84 @@ class Shout:
             self.alert.configure(highlightbackground=border, highlightcolor=border)
         self.root.after(70, self.tick)
 
+    def update_meters(self, now):
+        for index, (meter, label) in enumerate(self.meters):
+            timestamp, peak = self.levels.get(index, (0, 0))
+            active = self.channels[index][0].get() and self.channel_selectors[index].get()
+            if now - timestamp > .22 or not active:
+                peak = 0
+            if peak >= .985:
+                self.clip_until[index] = now + 1
+            clipping = active and self.clip_until.get(index, 0) > now
+            db = max(-60, 20 * math.log10(max(peak, .001)))
+            meter.configure(value=db+60, style="Clip.Horizontal.TProgressbar" if clipping
+                            else "Signal.Horizontal.TProgressbar")
+            label.configure(text="CLIP" if clipping else f"{db:.0f} dBFS" if peak else "—")
+
+    def save_patch(self):
+        target = filedialog.asksaveasfilename(defaultextension=".json",
+            initialfile="SHOUT_Patch.json", filetypes=[("Patch SHOUT", "*.json")])
+        if not target:
+            return
+        patch = {
+            "version": 1,
+            "channels": [
+                {"input": self.channel_selectors[i].get(), "name": name.get(),
+                 "color": color.get(), "active": enabled.get()}
+                for i, (enabled, name, color) in enumerate(self.channels)
+            ],
+            "alerts": self.keywords.get("1.0", "end-1c"),
+            "vocabulary": self.vocab.get("1.0", "end-1c"),
+        }
+        try:
+            Path(target).write_text(json.dumps(patch, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError as error:
+            messagebox.showerror("Erro ao guardar patch", str(error))
+
+    def load_patch(self):
+        target = filedialog.askopenfilename(filetypes=[("Patch SHOUT", "*.json")])
+        if not target:
+            return
+        try:
+            patch = json.loads(Path(target).read_text(encoding="utf-8"))
+            if not isinstance(patch, dict) or patch.get("version") != 1:
+                raise ValueError("Formato de patch desconhecido.")
+            channels = patch.get("channels")
+            if not isinstance(channels, list) or not all(isinstance(row, dict) for row in channels):
+                raise ValueError("O patch contém canais inválidos.")
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Erro ao abrir patch", str(error))
+            return
+        missing = 0
+        for i, (enabled, name, color) in enumerate(self.channels):
+            row = channels[i] if i < len(channels) else {}
+            source = row.get("input", "")
+            if not isinstance(source, str):
+                source = ""
+            if source and source not in self.input_options:
+                signature = re.sub(r" \[\d+\] · Entrada ", " · Entrada ", source)
+                alternatives = [key for key in self.input_options
+                                if re.sub(r" \[\d+\] · Entrada ", " · Entrada ", key) == signature]
+                source = alternatives[0] if len(alternatives) == 1 else ""
+                missing += not bool(source)
+            self.channel_selectors[i].set(source)
+            enabled.set(row.get("active") is True and bool(source))
+            name.set(str(row.get("name", f"Canal {i+1}")))
+            swatch = row.get("color")
+            if isinstance(swatch, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", swatch):
+                color.set(swatch)
+                self.channel_color_buttons[i].configure(foreground=swatch)
+        for widget, value, update in (
+            (self.keywords, patch.get("alerts", ""), self.update_alert_terms),
+            (self.vocab, patch.get("vocabulary", ""), self.update_vocab_terms),
+        ):
+            widget.delete("1.0", "end")
+            widget.insert("1.0", str(value))
+            widget.edit_modified(True)
+            update()
+        self.update_active_channels()
+        self.status.set(f"Patch aberto. Entradas indisponíveis: {missing}." if missing else "Patch aberto.")
+
     def clear(self):
         self.generation += 1
         self.history.clear()
@@ -491,10 +596,18 @@ class Shout:
 
     def export(self):
         target = filedialog.asksaveasfilename(defaultextension=".txt",
-            initialfile=f"SHOUT_{dt.date.today()}.txt", filetypes=[("Texto", "*.txt")])
+            initialfile=f"SHOUT_{dt.date.today()}.txt", filetypes=[("Texto", "*.txt"), ("CSV", "*.csv")])
         if target:
             try:
-                Path(target).write_text("\n".join(self.history) + "\n", encoding="utf-8")
+                if Path(target).suffix.lower() == ".csv":
+                    with Path(target).open("w", encoding="utf-8-sig", newline="") as output:
+                        writer = csv.writer(output, delimiter=";")
+                        writer.writerow(("Hora", "Canal", "Mensagem"))
+                        writer.writerows(tuple("'" + value if value.lstrip().startswith(("=", "+", "-", "@"))
+                                               else value for value in row) for row in self.history)
+                else:
+                    Path(target).write_text("\n".join("  ".join(row) for row in self.history) + "\n",
+                                            encoding="utf-8")
             except OSError as error:
                 messagebox.showerror("Erro ao exportar", str(error))
 
