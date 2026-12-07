@@ -38,13 +38,23 @@ jobs:
           import base64
           import io
           from pathlib import Path
-          from PIL import Image
+          from PIL import Image, ImageDraw, ImageFont
 
           module = ast.parse(Path("shout/shout.py").read_text())
           logo = next(node.value.value for node in module.body if isinstance(node, ast.Assign)
                       and any(isinstance(target, ast.Name) and target.id == "TEAM_DUCK_LOGO" for target in node.targets))
+          icon = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+          draw = ImageDraw.Draw(icon)
+          draw.rounded_rectangle((14, 14, 498, 498), radius=106, fill="#07100b", outline="#285733", width=5)
           with Image.open(io.BytesIO(base64.b64decode(logo))) as image:
-              image.convert("RGBA").save("TeamDuck.icns", sizes=[(16, 16), (32, 32), (64, 64), (128, 128), (256, 256)])
+              artwork = image.convert("RGBA")
+              artwork.thumbnail((144, 144))
+              artwork = artwork.resize((360, 360), Image.Resampling.LANCZOS)
+              icon.alpha_composite(artwork, (76, 35))
+          font_path = Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf")
+          font = ImageFont.truetype(str(font_path), 72) if font_path.exists() else ImageFont.load_default(size=72)
+          draw.text((256, 438), "SHOUT", fill="#9cf359", font=font, anchor="mm")
+          icon.save("TeamDuck.icns")
           PY
           pyinstaller --noconfirm --windowed --onedir --icon TeamDuck.icns --name "Team Duck SHOUT" --osx-bundle-identifier pt.rosas.shout --collect-all pywhispercpp --collect-all _sounddevice_data shout/shout.py
           /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string "A SHOUT usa a entrada de áudio para transcrever as comunicações."' "dist/Team Duck SHOUT.app/Contents/Info.plist"
@@ -58,11 +68,13 @@ jobs:
           mkdir image
           ditto "dist/Team Duck SHOUT.app" "image/Team Duck SHOUT.app"
           ln -s /Applications image/Applications
-          hdiutil create -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-${CHIP}.dmg"
-          hdiutil verify "Team-Duck-SHOUT-${CHIP}.dmg"
+          cp TeamDuck.icns image/.VolumeIcon.icns
+          if command -v SetFile >/dev/null; then SetFile -a C image; fi
+          hdiutil create -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-macOS-${CHIP}.dmg"
+          hdiutil verify "Team-Duck-SHOUT-macOS-${CHIP}.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: Team-Duck-SHOUT-${{ matrix.chip }}
+          name: Team-Duck-SHOUT-macOS-${{ matrix.chip }}
           path: '*.dmg'
           if-no-files-found: error
           compression-level: 0
