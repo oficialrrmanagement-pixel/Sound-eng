@@ -3,6 +3,9 @@ on:
   push:
     branches: [shout-macos]
     paths: ['shout/**', '.github/workflows/shout-macos.yml']
+concurrency:
+  group: team-duck-shout-installers
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -11,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-26
             chip: Apple-Silicon
           - runner: macos-15-intel
             chip: Intel
@@ -70,11 +73,11 @@ jobs:
           ln -s /Applications image/Applications
           cp TeamDuck.icns image/.VolumeIcon.icns
           if command -v SetFile >/dev/null; then SetFile -a C image; fi
-          hdiutil create -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-macOS-${CHIP}.dmg"
-          hdiutil verify "Team-Duck-SHOUT-macOS-${CHIP}.dmg"
+          hdiutil create -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-2-${CHIP}.dmg"
+          hdiutil verify "Team-Duck-SHOUT-2-${CHIP}.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: Team-Duck-SHOUT-macOS-${{ matrix.chip }}
+          name: Team-Duck-SHOUT-2-${{ matrix.chip }}
           path: '*.dmg'
           if-no-files-found: error
           compression-level: 0
