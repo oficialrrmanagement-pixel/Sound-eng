@@ -46,6 +46,9 @@ class Shout:
         self.stop_event = None
         self.devices = {}
         self.channels = []
+        self.active_channels = ()
+        self.channel_buttons = []
+        self.channel_count = tk.StringVar(value="0 canais ativos")
         top = ttk.Frame(root, padding=12)
         top.pack(fill="x")
         self.brand_logo = tk.PhotoImage(data=TEAM_DUCK_LOGO).subsample(2, 2)
@@ -72,7 +75,8 @@ class Shout:
         inputs.configure(style="Panel.TFrame")
         main.add(inputs, weight=0)
         ttk.Label(inputs, text="Canais de entrada").pack(anchor="w")
-        canvas = tk.Canvas(inputs, width=256, highlightthickness=0, background="#101d15")
+        ttk.Label(inputs, textvariable=self.channel_count).pack(anchor="w", pady=(1, 7))
+        canvas = tk.Canvas(inputs, width=298, highlightthickness=0, background="#101d15")
         scroll = ttk.Scrollbar(inputs, command=canvas.yview)
         scroll.pack(side="right", fill="y")
         canvas.pack(side="left", fill="both", expand=True)
@@ -146,6 +150,9 @@ class Shout:
         for widget in self.inputs.winfo_children():
             widget.destroy()
         self.channels.clear()
+        self.channel_buttons.clear()
+        self.active_channels = ()
+        self.channel_count.set("0 canais ativos")
         source = self.devices.get(self.select.get())
         self.status.set("Seleciona os canais e carrega em Iniciar." if source else "Nenhuma entrada de áudio disponível.")
         if not source:
@@ -158,12 +165,32 @@ class Shout:
             enabled = tk.BooleanVar(value=idx == 0)
             name = tk.StringVar(value="Técnico de Monitores" if idx == 0 else f"Canal {idx+1}")
             color = tk.StringVar(value=colors[idx])
-            ttk.Checkbutton(self.inputs, text=f"{idx+1:02d}", variable=enabled).grid(row=idx, column=0)
-            ttk.Entry(self.inputs, textvariable=name, width=16).grid(row=idx, column=1, pady=2)
+            ttk.Label(self.inputs, text=f"{idx+1:02d}").grid(row=idx, column=0, padx=(0, 3))
+            ttk.Entry(self.inputs, textvariable=name, width=13).grid(row=idx, column=1, pady=2)
             button = tk.Button(self.inputs, text="●", foreground=color.get(), background="#15271b")
             button.configure(command=lambda c=color, b=button: self.pick_color(c, b))
             button.grid(row=idx, column=2)
+            control = ttk.Button(self.inputs, width=8, command=lambda index=idx: self.toggle_channel(index))
+            control.grid(row=idx, column=3, padx=(3, 0), pady=2)
             self.channels.append((enabled, name, color))
+            self.channel_buttons.append(control)
+        self.update_active_channels()
+
+    def toggle_channel(self, index):
+        enabled, _, _ = self.channels[index]
+        enabled.set(not enabled.get())
+        self.update_active_channels()
+
+    def update_active_channels(self):
+        selected = []
+        for index, ((enabled, _, _), button) in enumerate(zip(self.channels, self.channel_buttons)):
+            active = enabled.get()
+            button.configure(text="Retirar" if active else "Adicionar",
+                             style="Accent.TButton" if active else "TButton")
+            if active:
+                selected.append(index)
+        self.active_channels = tuple(selected)
+        self.channel_count.set(f"{len(selected)} de {len(self.channels)} canais ativos")
 
     def pick_color(self, color, button):
         _, chosen = colorchooser.askcolor(color.get(), parent=self.root)
@@ -177,8 +204,7 @@ class Shout:
             self.start_button.configure(state="disabled")
             self.status.set("A fechar a captação e a transcrever as últimas frases…")
             return
-        selected = [i for i, (enabled, _, _) in enumerate(self.channels) if enabled.get()]
-        if not selected:
+        if not self.active_channels:
             messagebox.showinfo("Team Duck SHOUT", "Ativa pelo menos um canal.")
             return
         device, info = self.devices[self.select.get()]
@@ -188,19 +214,21 @@ class Shout:
         self.refresh_button.configure(state="disabled")
         self.select.configure(state="disabled")
         self.status.set("A preparar o reconhecimento. Na primeira utilização, o modelo é descarregado.")
-        threading.Thread(target=self.capture, args=(device, int(info["default_samplerate"]), selected,
+        threading.Thread(target=self.capture, args=(device, int(info["default_samplerate"]), len(self.channels),
                          vocab, self.stop_event), daemon=True).start()
 
-    def capture(self, device, rate, selected, vocab, stop):
+    def capture(self, device, rate, channel_count, vocab, stop):
         packets = queue.Queue(maxsize=250)
-        phrases = {idx: [] for idx in selected}
-        silence = {idx: 0 for idx in selected}
-        started = {idx: 0 for idx in selected}
+        channels = range(channel_count)
+        phrases = {idx: [] for idx in channels}
+        silence = {idx: 0 for idx in channels}
+        started = {idx: 0 for idx in channels}
         jobs = queue.Queue(maxsize=96)
 
         def callback(audio, frames, timing, status):
             try:
-                packets.put_nowait((self.generation, audio[:, selected].copy(), time.time()))
+                active = self.active_channels
+                packets.put_nowait((self.generation, active, audio[:, active].copy(), time.time()))
             except queue.Full:
                 self.events.put(("status", "Captação sobrecarregada. Reduz o número de canais ativos."))
 
@@ -245,22 +273,27 @@ class Shout:
             decoder = threading.Thread(target=decode, daemon=True)
             decoder.start()
             block = round(rate * .08)
-            with sd.InputStream(device=device, channels=max(selected)+1, samplerate=rate,
+            with sd.InputStream(device=device, channels=channel_count, samplerate=rate,
                                 blocksize=block, dtype="float32", callback=callback):
-                self.events.put(("status", f"A escutar {len(selected)} canal/canais."))
+                self.events.put(("status", "Captação em curso. Podes adicionar ou retirar canais."))
+                previous_active = ()
                 while not stop.is_set():
                     try:
-                        packet_generation, audio, timestamp = packets.get(timeout=.15)
+                        packet_generation, active, audio, timestamp = packets.get(timeout=.15)
                     except queue.Empty:
                         continue
                     if packet_generation != self.generation:
                         continue
                     if packet_generation != generation:
                         generation = packet_generation
-                        for idx in selected:
+                        for idx in channels:
                             phrases[idx].clear()
                             silence[idx] = 0
-                    for column, idx in enumerate(selected):
+                    for idx in previous_active:
+                        if idx not in active:
+                            send(idx, generation)
+                    previous_active = active
+                    for column, idx in enumerate(active):
                         samples = audio[:, column]
                         voiced = np.sqrt(np.mean(samples * samples)) >= .003
                         if voiced and not phrases[idx]:
@@ -270,7 +303,7 @@ class Shout:
                             silence[idx] = 0 if voiced else silence[idx] + 1
                             if silence[idx] >= 7 or len(phrases[idx]) >= 100:
                                 send(idx, generation)
-                for idx in selected:
+                for idx in channels:
                     send(idx, generation)
         except Exception as error:
             self.events.put(("error", str(error)))
