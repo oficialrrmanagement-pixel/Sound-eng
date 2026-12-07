@@ -24,6 +24,14 @@ def words(value):
     return re.findall(r"[^\W_]+", value)
 
 
+LIVE_SOUND_TERMS = (
+    "backing track", "line check", "DI", "jack", "XLR", "Speakon", "FOH",
+    "ROH", "PA", "IEM", "front of house", "soundcheck", "talkback", "stagebox",
+    "patch", "input list", "monitor mix", "wedge", "sidefill", "front fill",
+    "delay", "sub", "mute", "gain", "PFL", "phantom power", "feedback", "RF",
+    "stage left", "stage right", "split", "Dante", "AES50", "TRS",
+)
+
 SPOKEN_LETTERS = {
     "f": {"f", "efe", "ef"}, "o": {"o", "oh", "ou"}, "h": {"h", "aga", "aitch"},
     "r": {"r", "erre", "ar"}, "p": {"p", "pe", "pi"}, "a": {"a", "ah", "ei"},
@@ -40,11 +48,14 @@ def matches(sentence, expression):
         return False
 
     spelling = "".join(configured)
+    if spelling in {"backintrack", "backingtrack"}:
+        return any("".join(spoken[offset:offset+width]) in {"backintrack", "backingtrack"}
+                   for width in (1, 2, 3) for offset in range(len(spoken) - width + 1))
     is_acronym = (
         2 <= len(spelling) <= 6 and
         (expression.strip().isupper() and len(configured) == 1
          or len(configured) > 1 and all(len(part) == 1 for part in configured)
-         or spelling in {"foh", "roh", "pa", "di", "rf", "iem", "lx"})
+         or spelling in {"foh", "roh", "pa", "di", "rf", "iem", "lx", "xlr", "pfl", "trs"})
     )
     if is_acronym:
         if spelling in spoken:
@@ -139,7 +150,7 @@ class Shout:
         ttk.Label(right, text="Vocabulário técnico para o reconhecimento\nUma expressão por linha. Edição em direto.").pack(anchor="w", pady=(12, 0))
         self.vocab = tk.Text(right, width=27, height=6, padx=8, pady=8, **self.editor_colors)
         self.vocab.pack(fill="x")
-        self.vocab.insert("1.0", "FOH\nfront of house\nmonitor mix\nsoundcheck\nstage left\nstage right\ntalkback")
+        self.vocab.insert("1.0", "\n".join(LIVE_SOUND_TERMS))
         self.vocab.bind("<<Modified>>", self.update_vocab_terms)
         self.update_vocab_terms()
         self.refresh()
@@ -317,7 +328,7 @@ class Shout:
                     factor = math.gcd(rate, 16000)
                     pcm = resample_poly(audio, 16000 // factor, rate // factor).astype(np.float32)
                     options = dict(language="pt", translate=False, no_context=True)
-                    terms = tuple(dict.fromkeys((*self.alert_terms, *self.vocab_terms)))
+                    terms = tuple(dict.fromkeys((*self.alert_terms, *reversed(self.vocab_terms))))
                     prompt = ", ".join(terms)[:400].strip(", ")
                     if prompt:
                         options["initial_prompt"] = f"Conversa em português de Portugal. Termos técnicos: {prompt}."
