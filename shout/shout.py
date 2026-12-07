@@ -2,6 +2,7 @@ import datetime as dt
 import math
 import queue
 import re
+import sys
 import threading
 import time
 import tkinter as tk
@@ -307,6 +308,9 @@ class Shout:
 
 
 if __name__ == "__main__":
+    if "--check-runtime" in sys.argv:
+        sd.query_devices()
+        sys.exit(0)
     root = tk.Tk()
     Shout(root)
     root.mainloop()
