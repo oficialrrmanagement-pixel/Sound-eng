@@ -68,11 +68,11 @@ jobs:
           ln -s /Applications image/Applications
           cp TeamDuck.icns image/.VolumeIcon.icns
           if command -v SetFile >/dev/null; then SetFile -a C image; fi
-          hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-8-${CHIP}.dmg"
-          hdiutil verify "Team-Duck-SHOUT-8-${CHIP}.dmg"
+          hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-9-${CHIP}.dmg"
+          hdiutil verify "Team-Duck-SHOUT-9-${CHIP}.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: Team-Duck-SHOUT-8-${{ matrix.chip }}
+          name: Team-Duck-SHOUT-9-${{ matrix.chip }}
           path: '*.dmg'
           if-no-files-found: error
           compression-level: 0
