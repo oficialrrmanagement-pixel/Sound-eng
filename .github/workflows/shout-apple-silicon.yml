@@ -3,6 +3,9 @@ on:
   push:
     branches: [shout-macos]
     paths: ['.github/workflows/shout-apple-silicon.yml']
+concurrency:
+  group: shout-apple-silicon-fallback
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
