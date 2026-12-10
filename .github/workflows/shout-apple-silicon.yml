@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-26
+          - runner: macos-15
             chip: Apple-Silicon
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -68,11 +68,11 @@ jobs:
           ln -s /Applications image/Applications
           cp TeamDuck.icns image/.VolumeIcon.icns
           if command -v SetFile >/dev/null; then SetFile -a C image; fi
-          hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-10-${CHIP}.dmg"
-          hdiutil verify "Team-Duck-SHOUT-10-${CHIP}.dmg"
+          hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-11-${CHIP}.dmg"
+          hdiutil verify "Team-Duck-SHOUT-11-${CHIP}.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: Team-Duck-SHOUT-10-${{ matrix.chip }}
+          name: Team-Duck-SHOUT-11-${{ matrix.chip }}
           path: '*.dmg'
           if-no-files-found: error
           compression-level: 0
