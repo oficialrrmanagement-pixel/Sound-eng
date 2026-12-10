@@ -4,9 +4,13 @@ from ipaddress import IPv4Address
 from queue import Empty, Full, Queue
 import socket
 import threading
-import uuid
+from secrets import randbelow
 from xmlrpc.client import ServerProxy, Transport
 from xmlrpc.server import SimpleXMLRPCRequestHandler, SimpleXMLRPCServer
+
+
+def transaction_key():
+    return f"C{randbelow(10**10):010d}"
 
 
 class TimedTransport(Transport):
@@ -87,7 +91,7 @@ class RrcsInput:
         callback.register_function(self._receive, "GpInputChange")
         thread = threading.Thread(target=callback.serve_forever, kwargs={"poll_interval": .1}, daemon=True)
         thread.start()
-        key = uuid.uuid4().hex
+        key = transaction_key()
         try:
             with self._remote() as remote:
                 response = remote.RegisterForGpInputChange(key, self.client_ip, callback.server_address[1])
@@ -104,7 +108,7 @@ class RrcsInput:
         try:
             if unregister:
                 with self._remote() as remote:
-                    remote.UnregisterForGpInputChange(uuid.uuid4().hex, self.client_ip)
+                    remote.UnregisterForGpInputChange(transaction_key(), self.client_ip)
         finally:
             self.server.shutdown()
             self.server.server_close()
