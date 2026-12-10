@@ -112,6 +112,9 @@ class Shout:
         self.input_options = {}
         self.source_labels = {}
         self.matrix_window = None
+        self.routing_locked = tk.BooleanVar(value=False)
+        self.matrix_undo = None
+        self.matrix_events = deque(maxlen=50)
         self.channel_buttons = []
         self.channel_color_buttons = []
         self.channel_count = tk.StringVar(value="0 canais ativos")
@@ -268,6 +271,9 @@ class Shout:
                                   relief="flat", highlightthickness=1)
 
     def refresh(self):
+        if self.routing_locked.get():
+            self.status.set("Desbloqueia o patch antes de atualizar as entradas.")
+            return
         try:
             sd._terminate()
             sd._initialize()
@@ -329,15 +335,19 @@ class Shout:
             self.meters.append((meter, level))
 
     def assign_channel(self, index):
+        self.matrix_undo = None
         self.channels[index][0].set(True)
         self.update_active_channels()
 
     def toggle_channel(self, index):
+        if self.routing_locked.get():
+            return
         enabled, _, _ = self.channels[index]
         if not enabled.get() and not self.channel_selectors[index].get():
             self.channel_selectors[index].focus_set()
             self.status.set("Escolhe primeiro a entrada de som deste canal.")
             return
+        self.matrix_undo = None
         enabled.set(not enabled.get())
         self.update_active_channels()
 
@@ -347,7 +357,8 @@ class Shout:
             route = self.input_options.get(self.channel_selectors[index].get())
             active = enabled.get() and route is not None
             button.configure(text="Retirar" if active else "Adicionar",
-                             style="Accent.TButton" if active else "TButton")
+                             style="Accent.TButton" if active else "TButton",
+                             state="disabled" if self.routing_locked.get() else "normal")
             if active:
                 selected.append((index, *route))
         self.active_routes = tuple(selected)
@@ -368,13 +379,24 @@ class Shout:
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="Matriz de escuta", style="Brand.TLabel",
                   font=("Helvetica", 20, "bold")).pack(anchor="w")
-        ttk.Label(frame, text="Linhas: entradas do Mac. Colunas: canais da SHOUT. "
-                             "Clica numa célula para ligar ou desligar.").pack(anchor="w", pady=(5, 8))
+        ttk.Label(frame, text="Seleciona uma entrada e clica no canal de transcrição que queres ligar.").pack(anchor="w", pady=(5, 8))
+        actions = ttk.Frame(frame)
+        actions.pack(fill="x", pady=(0, 8))
+        ttk.Checkbutton(actions, text="Bloquear encaminhamento", variable=self.routing_locked,
+                        command=self.apply_routing_lock).pack(side="left")
+        ttk.Button(actions, text="Desfazer ligação", command=self.undo_matrix_route).pack(side="left", padx=8)
+        ttk.Button(actions, text="Registo de ligações", command=self.open_matrix_log).pack(side="left")
         controls = ttk.Frame(frame)
         controls.pack(fill="x", pady=(0, 8))
         ttk.Label(controls, text="Filtrar entradas").pack(side="left")
         self.matrix_filter = tk.StringVar()
-        ttk.Entry(controls, textvariable=self.matrix_filter, width=22).pack(side="left", padx=(5, 16))
+        ttk.Entry(controls, textvariable=self.matrix_filter, width=17).pack(side="left", padx=(5, 10))
+        self.matrix_group = tk.StringVar(value="Todas")
+        ttk.Combobox(controls, textvariable=self.matrix_group, state="readonly", width=11,
+                     values=("Todas", "Dante", "NDI", "Outras")).pack(side="left", padx=(0, 8))
+        self.matrix_connected = tk.BooleanVar(value=False)
+        ttk.Checkbutton(controls, text="Em uso", variable=self.matrix_connected,
+                        command=self.update_matrix).pack(side="left", padx=(0, 12))
         ttk.Label(controls, text="Nome da entrada selecionada").pack(side="left")
         self.matrix_label = tk.StringVar()
         ttk.Entry(controls, textvariable=self.matrix_label, width=22).pack(side="left", padx=5)
@@ -399,7 +421,10 @@ class Shout:
         self.matrix_table.bind("<<TreeviewSelect>>", self.show_matrix_source_name)
         self.matrix_sources = {}
         self.matrix_filter.trace_add("write", lambda *_: self.update_matrix())
-        ttk.Label(frame, text="● Ativo    ○ Atribuído e retirado    · Sem ligação").pack(anchor="w", pady=(8, 0))
+        self.matrix_group.trace_add("write", lambda *_: self.update_matrix())
+        self.matrix_detail = tk.StringVar(value="Seleciona uma entrada para veres os destinos.")
+        ttk.Label(frame, textvariable=self.matrix_detail, wraplength=950).pack(anchor="w", pady=(8, 0))
+        ttk.Label(frame, text="● Ativo    ○ Atribuído e retirado    · Sem ligação").pack(anchor="w", pady=(5, 0))
         self.update_matrix()
 
     def update_matrix(self):
@@ -418,7 +443,14 @@ class Shout:
             title = name.get().strip()
             table.heading(f"channel-{idx}", text=f"{idx + 1:02d} {title}" if title else f"{idx + 1:02d}")
         needle = self.matrix_filter.get().casefold().strip()
+        group_filter = self.matrix_group.get()
         for source in self.input_options:
+            source_name = source.casefold()
+            group = "Dante" if "dante" in source_name else "NDI" if re.search(r"\bndi\b", source_name) else "Outras"
+            if group_filter != "Todas" and group_filter != group:
+                continue
+            if self.matrix_connected.get() and not any(candidate == source and active for candidate, active in assignments):
+                continue
             alias = self.source_labels.get(source, "")
             if needle not in f"{alias} {source}".casefold():
                 continue
@@ -430,11 +462,19 @@ class Shout:
                 table.selection_set(row)
         table.yview_moveto(yview)
         table.xview_moveto(xview)
+        self.show_matrix_source_name(None)
 
     def show_matrix_source_name(self, _event):
         rows = self.matrix_table.selection()
         source = self.matrix_sources.get(rows[0]) if rows else None
         self.matrix_label.set(self.source_labels.get(source, ""))
+        if source is None:
+            self.matrix_detail.set("Seleciona uma entrada para veres os destinos.")
+            return
+        destinations = [f"{i+1:02d} {name.get().strip()}" for i, (enabled, name, _) in enumerate(self.channels)
+                        if enabled.get() and self.channel_selectors[i].get() == source]
+        label = self.source_labels.get(source) or source
+        self.matrix_detail.set(f"{label} → " + (", ".join(destinations) if destinations else "Sem destino ativo"))
 
     def rename_matrix_source(self):
         rows = self.matrix_table.selection()
@@ -457,16 +497,59 @@ class Shout:
         self.set_matrix_route(self.matrix_sources[row], idx)
 
     def set_matrix_route(self, source, idx):
-        if source not in self.input_options or not 0 <= idx < len(self.channels):
+        if self.routing_locked.get() or source not in self.input_options or not 0 <= idx < len(self.channels):
             return
         selector = self.channel_selectors[idx]
         enabled = self.channels[idx][0]
-        if selector.get() == source and enabled.get():
+        previous = (selector.get(), enabled.get())
+        if previous == (source, True):
             enabled.set(False)
         else:
             selector.set(source)
             enabled.set(True)
+        self.matrix_undo = (idx, previous, (selector.get(), enabled.get()))
+        self.log_matrix_route(idx, source, "Ligação ativada" if enabled.get() else "Ligação retirada")
         self.update_active_channels()
+
+    def apply_routing_lock(self):
+        locked = self.routing_locked.get()
+        for selector in self.channel_selectors:
+            selector.configure(state="disabled" if locked else "readonly")
+        self.update_active_channels()
+        self.status.set("Encaminhamento bloqueado." if locked else "Encaminhamento desbloqueado.")
+
+    def undo_matrix_route(self):
+        if self.routing_locked.get() or self.matrix_undo is None:
+            return
+        idx, previous, current = self.matrix_undo
+        self.matrix_undo = None
+        selector = self.channel_selectors[idx]
+        enabled = self.channels[idx][0]
+        if (selector.get(), enabled.get()) != current or previous[0] and previous[0] not in self.input_options:
+            self.status.set("A ligação anterior já não está disponível para desfazer.")
+            return
+        selector.set(previous[0])
+        enabled.set(previous[1])
+        self.log_matrix_route(idx, previous[0], "Alteração desfeita")
+        self.update_active_channels()
+
+    def log_matrix_route(self, idx, source, action):
+        channel = self.channels[idx][1].get().strip() or f"Canal {idx+1:02d}"
+        clock = dt.datetime.now().strftime("%H:%M:%S")
+        self.matrix_events.append(f"{clock}  {action}  {self.source_labels.get(source, source) or 'Sem entrada'} → {channel}")
+
+    def open_matrix_log(self):
+        window = tk.Toplevel(self.matrix_window)
+        window.title("Team Duck SHOUT · Registo de ligações")
+        window.geometry("760x330")
+        display = tk.Text(window, wrap="word", padx=12, pady=12, **self.editor_colors)
+        scroll = ttk.Scrollbar(window, command=display.yview)
+        scroll.pack(side="right", fill="y")
+        display.configure(yscrollcommand=scroll.set)
+        display.pack(fill="both", expand=True)
+        display.insert("1.0", "\n".join(self.matrix_events) or "Ainda não há alterações nesta sessão.")
+        display.configure(state="disabled")
+        display.see("end")
 
     def pick_color(self, color, button):
         _, chosen = colorchooser.askcolor(color.get(), parent=self.root)
@@ -787,6 +870,9 @@ class Shout:
             messagebox.showerror("Erro ao guardar patch", str(error))
 
     def load_patch(self):
+        if self.routing_locked.get():
+            self.status.set("Desbloqueia o encaminhamento antes de abrir outro patch.")
+            return
         target = filedialog.askopenfilename(filetypes=[("Patch SHOUT", "*.json")])
         if not target:
             return
@@ -800,6 +886,7 @@ class Shout:
         except (OSError, ValueError) as error:
             messagebox.showerror("Erro ao abrir patch", str(error))
             return
+        self.matrix_undo = None
         labels = patch.get("source_labels")
         self.source_labels = {key: value for key, value in labels.items()
                               if isinstance(value, str)} if isinstance(labels, dict) else {}
