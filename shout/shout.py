@@ -110,6 +110,8 @@ class Shout:
         self.channels = []
         self.active_routes = ()
         self.input_options = {}
+        self.source_labels = {}
+        self.matrix_window = None
         self.channel_buttons = []
         self.channel_color_buttons = []
         self.channel_count = tk.StringVar(value="0 canais ativos")
@@ -130,6 +132,7 @@ class Shout:
         ttk.Button(top, text="Exportar chat", command=self.export).pack(side="right")
         ttk.Button(top, text="Abrir patch", command=self.load_patch).pack(side="left", padx=(8, 0))
         ttk.Button(top, text="Guardar patch", command=self.save_patch).pack(side="left")
+        ttk.Button(top, text="Matriz", command=self.open_matrix).pack(side="left", padx=(5, 0))
         self.status = tk.StringVar()
         session_bar = ttk.Frame(root, padding=(12, 0, 12, 8))
         session_bar.pack(fill="x")
@@ -349,6 +352,121 @@ class Shout:
                 selected.append((index, *route))
         self.active_routes = tuple(selected)
         self.channel_count.set(f"{len(selected)} de 24 canais ativos")
+        self.update_matrix()
+
+    def open_matrix(self):
+        if self.matrix_window is not None and self.matrix_window.winfo_exists():
+            self.matrix_window.lift()
+            self.update_matrix()
+            return
+        window = tk.Toplevel(self.root)
+        self.matrix_window = window
+        window.title("Team Duck SHOUT · Matriz de escuta")
+        window.geometry("1060x580")
+        window.minsize(630, 350)
+        frame = ttk.Frame(window, padding=12)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Matriz de escuta", style="Brand.TLabel",
+                  font=("Helvetica", 20, "bold")).pack(anchor="w")
+        ttk.Label(frame, text="Linhas: entradas do Mac. Colunas: canais da SHOUT. "
+                             "Clica numa célula para ligar ou desligar.").pack(anchor="w", pady=(5, 8))
+        controls = ttk.Frame(frame)
+        controls.pack(fill="x", pady=(0, 8))
+        ttk.Label(controls, text="Filtrar entradas").pack(side="left")
+        self.matrix_filter = tk.StringVar()
+        ttk.Entry(controls, textvariable=self.matrix_filter, width=22).pack(side="left", padx=(5, 16))
+        ttk.Label(controls, text="Nome da entrada selecionada").pack(side="left")
+        self.matrix_label = tk.StringVar()
+        ttk.Entry(controls, textvariable=self.matrix_label, width=22).pack(side="left", padx=5)
+        ttk.Button(controls, text="Aplicar nome", command=self.rename_matrix_source).pack(side="left")
+        table = ttk.Frame(frame)
+        table.pack(fill="both", expand=True)
+        columns = tuple(f"channel-{idx}" for idx in range(len(self.channels)))
+        self.matrix_table = ttk.Treeview(table, columns=columns, selectmode="browse")
+        self.matrix_table.heading("#0", text="Entrada / Intercom")
+        self.matrix_table.column("#0", width=290, minwidth=170, stretch=False)
+        for column in columns:
+            self.matrix_table.column(column, width=115, minwidth=85, anchor="center", stretch=False)
+        self.matrix_table.grid(row=0, column=0, sticky="nsew")
+        table.grid_columnconfigure(0, weight=1)
+        table.grid_rowconfigure(0, weight=1)
+        ybar = ttk.Scrollbar(table, orient="vertical", command=self.matrix_table.yview)
+        xbar = ttk.Scrollbar(table, orient="horizontal", command=self.matrix_table.xview)
+        ybar.grid(row=0, column=1, sticky="ns")
+        xbar.grid(row=1, column=0, sticky="ew")
+        self.matrix_table.configure(yscrollcommand=ybar.set, xscrollcommand=xbar.set)
+        self.matrix_table.bind("<ButtonRelease-1>", self.matrix_click)
+        self.matrix_table.bind("<<TreeviewSelect>>", self.show_matrix_source_name)
+        self.matrix_sources = {}
+        self.matrix_filter.trace_add("write", lambda *_: self.update_matrix())
+        ttk.Label(frame, text="● Ativo    ○ Atribuído e retirado    · Sem ligação").pack(anchor="w", pady=(8, 0))
+        self.update_matrix()
+
+    def update_matrix(self):
+        if self.matrix_window is None or not self.matrix_window.winfo_exists():
+            return
+        table = self.matrix_table
+        current = table.selection()
+        selected_source = self.matrix_sources.get(current[0]) if current else None
+        yview = table.yview()[0]
+        xview = table.xview()[0]
+        table.delete(*table.get_children())
+        self.matrix_sources = {}
+        assignments = [(selector.get(), channel[0].get())
+                       for selector, channel in zip(self.channel_selectors, self.channels)]
+        for idx, (_, name, _) in enumerate(self.channels):
+            title = name.get().strip()
+            table.heading(f"channel-{idx}", text=f"{idx + 1:02d} {title}" if title else f"{idx + 1:02d}")
+        needle = self.matrix_filter.get().casefold().strip()
+        for source in self.input_options:
+            alias = self.source_labels.get(source, "")
+            if needle not in f"{alias} {source}".casefold():
+                continue
+            row = table.insert("", "end", text=f"{alias} — {source}" if alias else source,
+                               values=[("●" if active else "○") if candidate == source else "·"
+                                       for candidate, active in assignments])
+            self.matrix_sources[row] = source
+            if source == selected_source:
+                table.selection_set(row)
+        table.yview_moveto(yview)
+        table.xview_moveto(xview)
+
+    def show_matrix_source_name(self, _event):
+        rows = self.matrix_table.selection()
+        source = self.matrix_sources.get(rows[0]) if rows else None
+        self.matrix_label.set(self.source_labels.get(source, ""))
+
+    def rename_matrix_source(self):
+        rows = self.matrix_table.selection()
+        source = self.matrix_sources.get(rows[0]) if rows else None
+        if source is None:
+            return
+        name = self.matrix_label.get().strip()
+        if name:
+            self.source_labels[source] = name
+        else:
+            self.source_labels.pop(source, None)
+        self.update_matrix()
+
+    def matrix_click(self, event):
+        table = self.matrix_table
+        row = table.identify_row(event.y)
+        if table.identify_region(event.x, event.y) != "cell" or row not in self.matrix_sources:
+            return
+        idx = int(table.identify_column(event.x)[1:]) - 1
+        self.set_matrix_route(self.matrix_sources[row], idx)
+
+    def set_matrix_route(self, source, idx):
+        if source not in self.input_options or not 0 <= idx < len(self.channels):
+            return
+        selector = self.channel_selectors[idx]
+        enabled = self.channels[idx][0]
+        if selector.get() == source and enabled.get():
+            enabled.set(False)
+        else:
+            selector.set(source)
+            enabled.set(True)
+        self.update_active_channels()
 
     def pick_color(self, color, button):
         _, chosen = colorchooser.askcolor(color.get(), parent=self.root)
@@ -654,6 +772,7 @@ class Shout:
             return
         patch = {
             "version": 1,
+            "source_labels": self.source_labels,
             "channels": [
                 {"input": self.channel_selectors[i].get(), "name": name.get(),
                  "color": color.get(), "active": enabled.get()}
@@ -681,6 +800,9 @@ class Shout:
         except (OSError, ValueError) as error:
             messagebox.showerror("Erro ao abrir patch", str(error))
             return
+        labels = patch.get("source_labels")
+        self.source_labels = {key: value for key, value in labels.items()
+                              if isinstance(value, str)} if isinstance(labels, dict) else {}
         missing = 0
         for i, (enabled, name, color) in enumerate(self.channels):
             row = channels[i] if i < len(channels) else {}
