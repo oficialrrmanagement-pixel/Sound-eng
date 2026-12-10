@@ -23,6 +23,7 @@ import numpy as np
 import sounddevice as sd
 from gnomes import MASCOTS
 from gpi import ADDRESS, SignalInput
+from rrcs import RrcsInput
 from pywhispercpp.model import Model
 from scipy.signal import resample_poly
 
@@ -98,6 +99,10 @@ class Shout:
         self.clip_until = {}
         self.pending = []
         self.gpi = SignalInput()
+        self.rrcs = RrcsInput()
+        self.rrcs_settings = ('', 8193, 9010)
+        self.rrcs_connected = False
+        self.rrcs_busy = False
         self.gpi_rules = {}
         self.gpi_port = 9000
         self.gpi_window = None
@@ -824,6 +829,20 @@ class Shout:
         self.gpi_receive_button.pack(side="left")
         self.gpi_status = tk.StringVar()
         ttk.Label(network, textvariable=self.gpi_status).pack(side="left", padx=10)
+        riedel = ttk.Frame(frame)
+        riedel.pack(fill="x", pady=(0, 10))
+        ttk.Label(riedel, text="Riedel RRCS").pack(side="left")
+        host, port, callback = self.rrcs_settings
+        self.rrcs_fields = (tk.StringVar(value=host), tk.StringVar(value=str(port)),
+                            tk.StringVar(value=str(callback)))
+        for caption, variable, width in zip(("IP servidor", "TCP servidor", "TCP do Mac"), self.rrcs_fields, (13, 6, 6)):
+            ttk.Label(riedel, text=caption).pack(side="left", padx=(7, 2))
+            ttk.Entry(riedel, textvariable=variable, width=width).pack(side="left")
+        self.rrcs_button = ttk.Button(riedel, command=self.toggle_rrcs)
+        self.rrcs_button.pack(side="left", padx=6)
+        self.rrcs_status = tk.StringVar(value="Ligado" if self.rrcs_connected else "Desligado")
+        ttk.Label(riedel, textvariable=self.rrcs_status).pack(side="left")
+        self.refresh_rrcs_button()
         fields = ttk.Frame(frame)
         fields.pack(fill="x", pady=(0, 8))
         self.gpi_address = tk.StringVar(value="/shout/gpi/1")
@@ -831,7 +850,7 @@ class Shout:
         self.gpi_message = tk.StringVar()
         self.gpi_channel = tk.StringVar()
         for row, (caption, variable) in enumerate((
-            ("Endereço OSC", self.gpi_address), ("IP de origem (opcional)", self.gpi_sender),
+            ("Endereço do sinal", self.gpi_address), ("IP de origem (opcional)", self.gpi_sender),
             ("Mensagem do alerta", self.gpi_message),
         )):
             ttk.Label(fields, text=caption).grid(row=row, column=0, sticky="w", padx=(0, 6), pady=2)
@@ -898,11 +917,11 @@ class Shout:
         self.refresh_gpi_ui()
 
     def learn_gpi(self):
-        if self.gpi.socket is None:
+        if self.gpi.socket is None and not self.rrcs_connected:
             self.toggle_gpi()
-        if self.gpi.socket is not None:
+        if self.gpi.socket is not None or self.rrcs_connected:
             self.gpi_learning = True
-            self.gpi_status.set("À espera de um sinal OSC com valor 1…")
+            self.gpi_status.set("À espera de um sinal ativo…")
 
     def read_gpi_rule(self):
         address = self.gpi_address.get().strip()
@@ -954,21 +973,66 @@ class Shout:
     def poll_gpi(self):
         try:
             for sender, address, high in self.gpi.poll():
-                rule = self.gpi_rules.get(address)
-                accepted = rule is not None and (not rule[2] or rule[2] == sender)
-                rising = self.gpi.rising(address, high) if accepted else False
-                if self.gpi_learning and high:
-                    self.gpi_learning = False
-                    self.gpi_address.set(address)
-                    self.gpi_sender.set(sender)
-                    self.gpi_status.set(f"Sinal aprendido · {address}")
-                elif rising:
-                    self.emit_gpi(rule)
+                if not address.startswith("/rrcs/"):
+                    self.process_gpi(sender, address, high)
         except OSError as error:
             self.gpi.stop()
             self.gpi_learning = False
             self.refresh_gpi_ui()
             self.status.set(f"Receção OSC interrompida. {error}")
+        if self.rrcs_connected:
+            for sender, address, high in self.rrcs.poll():
+                self.process_gpi(sender, address, high)
+
+    def process_gpi(self, sender, address, high):
+        rule = self.gpi_rules.get(address)
+        accepted = rule is not None and (not rule[2] or rule[2] == sender)
+        rising = self.gpi.rising(address, high) if accepted else False
+        if self.gpi_learning and high:
+            self.gpi_learning = False
+            self.gpi_address.set(address)
+            self.gpi_sender.set(sender)
+            self.gpi_status.set(f"Sinal aprendido · {address}")
+        elif rising:
+            self.emit_gpi(rule)
+
+    def toggle_rrcs(self):
+        if self.rrcs_busy:
+            return
+        connecting = not self.rrcs_connected
+        if connecting:
+            try:
+                host, port, callback = (var.get().strip() for var in self.rrcs_fields)
+                settings = (str(IPv4Address(host)), int(port), int(callback))
+                if not 1 <= settings[1] <= 65535 or not 1024 <= settings[2] <= 65535:
+                    raise ValueError("Verifica as portas TCP do servidor e do Mac.")
+            except ValueError as error:
+                messagebox.showerror("Riedel RRCS", str(error), parent=self.gpi_window)
+                return
+            self.rrcs_settings = settings
+        self.rrcs_busy = True
+        self.refresh_rrcs_button()
+        threading.Thread(target=self.rrcs_worker, args=(connecting, self.rrcs_settings), daemon=True).start()
+
+    def rrcs_worker(self, connecting, settings):
+        try:
+            if connecting:
+                address, port = self.rrcs.start(*settings)
+                result = f"Callback {address}:{port}"
+            else:
+                self.rrcs.stop()
+                result = "Desligado"
+            self.events.put(("rrcs", connecting, result))
+        except Exception as error:
+            self.events.put(("rrcs", False, f"RRCS: {error}"))
+
+    def refresh_rrcs_button(self):
+        if self.gpi_window is None:
+            return
+        self.rrcs_button.configure(text="Desligar" if self.rrcs_connected else "Ligar",
+                                   state="disabled" if self.rrcs_busy else "normal")
+        if self.rrcs_busy:
+            self.rrcs_status.set("A configurar…")
 
     def emit_gpi(self, rule, test=False):
         idx, message, _ = rule
@@ -992,6 +1056,16 @@ class Shout:
                 self.append_chat(timestamp, label, color.get(), sentence)
                 if any(matches(sentence, term) for term in self.alert_terms):
                     self.pending.append((label, color.get(), sentence))
+            elif kind == "rrcs":
+                self.rrcs_connected, detail = payload
+                self.rrcs_busy = False
+                for address in tuple(self.gpi.edges):
+                    if address.startswith("/rrcs/"):
+                        self.gpi.edges.pop(address)
+                self.refresh_rrcs_button()
+                if self.gpi_window is not None:
+                    self.rrcs_status.set(detail)
+                self.status.set(detail)
             elif kind in ("status", "error"):
                 self.status.set(payload[0])
                 if kind == "error":
@@ -1043,6 +1117,7 @@ class Shout:
             "version": 1,
             "source_labels": self.source_labels,
             "gpi_port": self.gpi_port,
+            "rrcs_settings": self.rrcs_settings,
             "gpi_rules": self.gpi_rules,
             "channels": [
                 {"input": self.channel_selectors[i].get(), "name": name.get(),
@@ -1081,6 +1156,13 @@ class Shout:
             self.gpi_port = port if type(port) is int and 1024 <= port <= 65535 else 9000
             if self.gpi_window is not None:
                 self.gpi_port_input.set(str(self.gpi_port))
+        settings = patch.get("rrcs_settings", ["", 8193, 9010])
+        if (not self.rrcs_connected and not self.rrcs_busy and isinstance(settings, list) and len(settings) == 3
+                and isinstance(settings[0], str) and all(type(port) is int for port in settings[1:])):
+            self.rrcs_settings = tuple(settings)
+            if self.gpi_window is not None:
+                for field, value in zip(self.rrcs_fields, settings):
+                    field.set(str(value))
         self.gpi_rules = {}
         rules = patch.get("gpi_rules")
         if isinstance(rules, dict):
@@ -1157,5 +1239,12 @@ if __name__ == "__main__":
         sd.query_devices()
         sys.exit(0)
     root = tk.Tk()
-    Shout(root)
-    root.mainloop()
+    app = Shout(root)
+    try:
+        root.mainloop()
+    finally:
+        if app.rrcs_connected and not app.rrcs_busy:
+            try:
+                app.rrcs.stop()
+            except Exception:
+                pass
