@@ -1,0 +1,45 @@
+name: SHOUT 12 macOS PKG
+on:
+  push:
+    branches: [shout-macos]
+    paths: ['.github/workflows/shout-12-pkg.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - name: Package the published apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p installers
+          for chip in Apple-Silicon Intel; do
+            name="Team-Duck-SHOUT-12-$chip"
+            gh release download shout-v12 --pattern "$name.dmg"
+            hdiutil verify "$name.dmg"
+            mount="$(mktemp -d)"
+            hdiutil attach "$name.dmg" -readonly -nobrowse -mountpoint "$mount"
+            trap 'hdiutil detach "$mount" || true' EXIT
+            app="$mount/Team Duck SHOUT.app"
+            /usr/bin/codesign --verify --deep --strict "$app"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 12
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = pt.rosas.shout
+            if [ "$chip" = Intel ]; then arch=x86_64; else arch=arm64; fi
+            lipo -verify_arch "$arch" "$app/Contents/MacOS/Team Duck SHOUT"
+            pkgbuild --component "$app" --ownership preserve --install-location /Applications --identifier pt.rosas.shout.installer --version 12 "installers/$name.pkg"
+            pkgutil --expand "installers/$name.pkg" "check-$chip"
+            grep -q 'install-location="/Applications"' "check-$chip/PackageInfo"
+            hdiutil detach "$mount"
+            rmdir "$mount"
+            trap - EXIT
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHOUT-12-pkg
+          path: installers/*.pkg
+          compression-level: 0
+          if-no-files-found: error
