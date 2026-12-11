@@ -19,12 +19,14 @@ jobs:
           work="$RUNNER_TEMP/live-rack-validation"
           mkdir -p "$work"
           storage=https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-installers/Team_Duck_Live_Rack_0.2.13_Apple_Silicon.pkg" -o "$work/base.pkg"
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-installers/Team_Duck_Live_Rack_0.2.13_Instalador_Mac.pkg" -o "$work/base.pkg"
           curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.2.14_Apple_Silicon.zip" -o "$work/update.zip"
-          echo "50d05d7dc284a26b5787aa211bae5fbce4365cd0c9dc2136982e4051140259d5  $work/base.pkg" | shasum -a 256 -c
+          echo "f7477a277389d6e5cf4f7c34bd51e95c8ca3b57f037b665c6405d0ea826b49a7  $work/base.pkg" | shasum -a 256 -c
           echo "484e12a6dc19b854802aaed5856ac9732dc112e722f53436d366c838baeee8bf  $work/update.zip" | shasum -a 256 -c
           sudo /usr/sbin/installer -pkg "$work/base.pkg" -target /
           app="/Applications/Team Duck Live Rack.app"
+          /bin/ls -ld /Applications "$app"
+          test "$(/usr/bin/stat -f %u "$app")" = "$(id -u)"
           stage="/Applications/.team-duck-atualizacao-ci"
           mkdir "$stage"
           report="$HOME/Library/Team Duck Live Rack/LastUpdate.txt"
