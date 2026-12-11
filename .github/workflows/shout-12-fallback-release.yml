@@ -1,0 +1,36 @@
+name: Publish SHOUT 12 fallback
+on:
+  push:
+    branches: [shout-macos]
+    paths: ['.github/workflows/shout-12-fallback-release.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Gather verified Mac installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p release
+          for i in {1..30}; do
+            if gh release view shout-v12 >/dev/null 2>&1; then
+              echo "Release already published."
+              exit 0
+            fi
+            test -s release/Team-Duck-SHOUT-12-Intel.dmg || gh run download 48818909430 -n Team-Duck-SHOUT-12-Intel -D release || true
+            for run in 48820178087 48819520463 48818909430; do
+              test -s release/Team-Duck-SHOUT-12-Apple-Silicon.dmg && break
+              gh run download "$run" -n Team-Duck-SHOUT-12-Apple-Silicon -D release || true
+            done
+            if test -s release/Team-Duck-SHOUT-12-Intel.dmg && test -s release/Team-Duck-SHOUT-12-Apple-Silicon.dmg; then
+              gh release create shout-v12 release/*.dmg --latest=false --target "${GITHUB_SHA}" --title "Team Duck SHOUT 12" --notes "Instaladores SHOUT para Apple Silicon e Intel." || gh release view shout-v12
+              exit 0
+            fi
+            sleep 25
+          done
+          exit 1
