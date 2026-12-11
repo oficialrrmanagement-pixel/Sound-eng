@@ -12,6 +12,7 @@ from collections import deque
 import queue
 import re
 import sys
+import subprocess
 import threading
 import time
 import tkinter as tk
@@ -24,6 +25,7 @@ import sounddevice as sd
 from gnomes import MASCOTS
 from gpi import ADDRESS, SignalInput
 from rrcs import RrcsInput
+from updater import VERSION, install_update, prepare_update
 from pywhispercpp.model import Model
 from scipy.signal import resample_poly
 
@@ -87,7 +89,8 @@ def matches(sentence, expression):
 class Shout:
     def __init__(self, root):
         self.root = root
-        root.title("Team Duck SHOUT")
+        root.title(f"Team Duck SHOUT {VERSION}")
+        self.prepared_update = None
         root.configure(background="#07100b")
         root.minsize(1000, 540)
         self.apply_theme()
@@ -214,6 +217,7 @@ class Shout:
         self.update_vocab_terms()
         self.refresh()
         self.tick()
+        self.root.after(1500, self.check_update)
 
     def load_mascots(self):
         for name, image_data in MASCOTS:
@@ -1041,6 +1045,20 @@ class Shout:
         self.append_chat(time.time(), label, color.get(), message)
         self.pending.append((label, color.get(), message))
 
+    def check_update(self):
+        if self.prepared_update is not None:
+            return
+        if self.stop_event is not None:
+            self.root.after(60_000, self.check_update)
+            return
+        threading.Thread(target=self.download_update, daemon=True).start()
+
+    def download_update(self):
+        try:
+            self.events.put(("update", prepare_update(), ""))
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            self.events.put(("update", None, str(error)))
+
     def tick(self):
         self.poll_gpi()
         for _ in range(100):
@@ -1056,6 +1074,15 @@ class Shout:
                 self.append_chat(timestamp, label, color.get(), sentence)
                 if any(matches(sentence, term) for term in self.alert_terms):
                     self.pending.append((label, color.get(), sentence))
+            elif kind == "update":
+                self.prepared_update, error = payload
+                if self.prepared_update:
+                    version = self.prepared_update[3]
+                    self.root.title(f"Team Duck SHOUT {VERSION} · versão {version} pronta ao sair")
+                else:
+                    if error:
+                        print(f"Atualização SHOUT: {error}", file=sys.stderr)
+                    self.root.after(6 * 60 * 60 * 1000, self.check_update)
             elif kind == "rrcs":
                 self.rrcs_connected, detail = payload
                 self.rrcs_busy = False
@@ -1248,3 +1275,8 @@ if __name__ == "__main__":
                 app.rrcs.stop()
             except Exception:
                 pass
+    if app.prepared_update:
+        try:
+            install_update(app.prepared_update)
+        except OSError as error:
+            print(f"Não foi possível instalar a atualização: {error}", file=sys.stderr)
