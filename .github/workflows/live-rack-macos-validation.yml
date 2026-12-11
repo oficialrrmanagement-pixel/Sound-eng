@@ -19,15 +19,17 @@ jobs:
           work="$RUNNER_TEMP/live-rack-validation"
           mkdir -p "$work"
           storage=https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-installers/Team_Duck_Live_Rack_0.2.11_Apple_Silicon.pkg" -o "$work/base.pkg"
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.2.12_Apple_Silicon.zip" -o "$work/update.zip"
-          echo "5f816bc2f7c269f9c72b983e8a434693a4fed7c454bfe184ff3853ebc86a6984  $work/base.pkg" | shasum -a 256 -c
-          echo "9b9603111e477d59009e9a4fc8b103c1b7a57c1adb0e5b12d22bf81f66644917  $work/update.zip" | shasum -a 256 -c
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-installers/Team_Duck_Live_Rack_0.2.13_Apple_Silicon.pkg" -o "$work/base.pkg"
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.2.14_Apple_Silicon.zip" -o "$work/update.zip"
+          echo "50d05d7dc284a26b5787aa211bae5fbce4365cd0c9dc2136982e4051140259d5  $work/base.pkg" | shasum -a 256 -c
+          echo "484e12a6dc19b854802aaed5856ac9732dc112e722f53436d366c838baeee8bf  $work/update.zip" | shasum -a 256 -c
           sudo /usr/sbin/installer -pkg "$work/base.pkg" -target /
           app="/Applications/Team Duck Live Rack.app"
           stage="/Applications/.team-duck-atualizacao-ci"
           mkdir "$stage"
-          report="$work/LastUpdate.txt"
+          report="$HOME/Library/Team Duck Live Rack/LastUpdate.txt"
+          mkdir -p "$(dirname "$report")"
+          request="$(dirname "$report")/UpdateLaunchRequest.txt"
           exe="$app/Contents/MacOS/Team Duck Live Rack"
           trap 'for f in "$stage/result.txt" "$report" "$stage/launch.ok"; do if [[ -f "$f" ]]; then echo "$f"; cat "$f"; fi; done' EXIT
           /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
@@ -38,18 +40,20 @@ jobs:
           end = binary.index(b"\0", start)
           pathlib.Path(sys.argv[2]).write_bytes(binary[start:end])
           PY
-          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.2.12 9b9603111e477d59009e9a4fc8b103c1b7a57c1adb0e5b12d22bf81f66644917 0 "$report"
+          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.2.14 484e12a6dc19b854802aaed5856ac9732dc112e722f53436d366c838baeee8bf 0 "$report"
           test "$(head -1 "$stage/result.txt")" = OK
-          /usr/bin/open -n -a "$app" --args --td-update-launch "$stage/launch.ok"
+          printf '%s\n%s\n' 0.2.13 "$stage/launch.ok" > "$request"
+          /usr/bin/open -n "$app"
           for i in {1..40}; do [[ -s "$stage/launch.ok" ]] && break; sleep 0.25; done
-          test "$(head -1 "$stage/launch.ok")" = 0.2.11
+          if [[ ! -s "$stage/launch.ok" ]]; then pgrep -fl "Team Duck Live Rack" || true; fi
+          test "$(head -1 "$stage/launch.ok")" = 0.2.13
           old_pid=$(sed -n '2p' "$stage/launch.ok")
           [[ "$old_pid" =~ ^[0-9]+$ ]]
           rm "$stage/launch.ok"
           kill -TERM "$old_pid"
-          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.2.12 "" "$old_pid" "$report"
-          test "$(head -1 "$stage/launch.ok")" = 0.2.12
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.2.12
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.2.11
+          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.2.14 "" "$old_pid" "$report"
+          test "$(head -1 "$stage/launch.ok")" = 0.2.14
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.2.14
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.2.13
           /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
-          echo "Installed 0.2.11, staged 0.2.12 and verified that the new app opened on macOS arm64."
+          echo "Installed 0.2.13, staged 0.2.14 and verified that the new app opened on macOS arm64."
