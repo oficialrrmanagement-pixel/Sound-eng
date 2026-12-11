@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-26
+          - runner: macos-15
             chip: Apple-Silicon
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -23,6 +23,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Read SHOUT version
+        run: |
+          version=$(python -c 'import runpy; print(runpy.run_path("shout/updater.py")["VERSION"])')
+          echo "SHOUT_VERSION=$version" >> "$GITHUB_ENV"
       - name: Install build dependencies
         env:
           BUILD_SHARED_LIBS: 'OFF'
@@ -59,6 +63,11 @@ jobs:
           PY
           pyinstaller --noconfirm --windowed --onedir --icon TeamDuck.icns --name "Team Duck SHOUT" --osx-bundle-identifier pt.rosas.shout --collect-all pywhispercpp --collect-all _sounddevice_data shout/shout.py
           /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string "A SHOUT usa a entrada de áudio para transcrever as comunicações."' "dist/Team Duck SHOUT.app/Contents/Info.plist"
+          plist="dist/Team Duck SHOUT.app/Contents/Info.plist"
+          for key in CFBundleVersion CFBundleShortVersionString; do
+            /usr/libexec/PlistBuddy -c "Set :$key $SHOUT_VERSION" "$plist" ||
+              /usr/libexec/PlistBuddy -c "Add :$key string $SHOUT_VERSION" "$plist"
+          done
           codesign --force --sign - "dist/Team Duck SHOUT.app"
           codesign --verify --deep --strict "dist/Team Duck SHOUT.app"
           "dist/Team Duck SHOUT.app/Contents/MacOS/Team Duck SHOUT" --check-runtime
@@ -71,11 +80,11 @@ jobs:
           ln -s /Applications image/Applications
           cp TeamDuck.icns image/.VolumeIcon.icns
           if command -v SetFile >/dev/null; then SetFile -a C image; fi
-          hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-11-${CHIP}.dmg"
-          hdiutil verify "Team-Duck-SHOUT-11-${CHIP}.dmg"
+          hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
+          hdiutil verify "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: Team-Duck-SHOUT-11-${{ matrix.chip }}
+          name: Team-Duck-SHOUT-${{ env.SHOUT_VERSION }}-${{ matrix.chip }}
           path: '*.dmg'
           if-no-files-found: error
           compression-level: 0
