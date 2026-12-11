@@ -1,0 +1,55 @@
+name: Live Rack macOS validation
+on:
+  push:
+    branches: [codex/live-rack-macos-validation]
+    paths: [.github/workflows/live-rack-macos-validation.yml]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Validate the published installer and update on macOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          sw_vers
+          work="$RUNNER_TEMP/live-rack-validation"
+          mkdir -p "$work"
+          storage=https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-installers/Team_Duck_Live_Rack_0.2.11_Apple_Silicon.pkg" -o "$work/base.pkg"
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.2.12_Apple_Silicon.zip" -o "$work/update.zip"
+          echo "5f816bc2f7c269f9c72b983e8a434693a4fed7c454bfe184ff3853ebc86a6984  $work/base.pkg" | shasum -a 256 -c
+          echo "9b9603111e477d59009e9a4fc8b103c1b7a57c1adb0e5b12d22bf81f66644917  $work/update.zip" | shasum -a 256 -c
+          sudo /usr/sbin/installer -pkg "$work/base.pkg" -target /
+          app="/Applications/Team Duck Live Rack.app"
+          stage="/Applications/.team-duck-atualizacao-ci"
+          mkdir "$stage"
+          report="$work/LastUpdate.txt"
+          exe="$app/Contents/MacOS/Team Duck Live Rack"
+          trap 'for f in "$stage/result.txt" "$report" "$stage/launch.ok"; do if [[ -f "$f" ]]; then echo "$f"; cat "$f"; fi; done' EXIT
+          /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
+          python3 - "$exe" "$stage/installer.sh" <<'PY'
+          import pathlib, sys
+          binary = pathlib.Path(sys.argv[1]).read_bytes()
+          start = binary.index(b"#!/bin/bash\nset -euo pipefail\nexport LC_ALL=C")
+          end = binary.index(b"\0", start)
+          pathlib.Path(sys.argv[2]).write_bytes(binary[start:end])
+          PY
+          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.2.12 9b9603111e477d59009e9a4fc8b103c1b7a57c1adb0e5b12d22bf81f66644917 0 "$report"
+          test "$(head -1 "$stage/result.txt")" = OK
+          /usr/bin/open -n -a "$app" --args --td-update-launch "$stage/launch.ok"
+          for i in {1..40}; do [[ -s "$stage/launch.ok" ]] && break; sleep 0.25; done
+          test "$(head -1 "$stage/launch.ok")" = 0.2.11
+          old_pid=$(sed -n '2p' "$stage/launch.ok")
+          [[ "$old_pid" =~ ^[0-9]+$ ]]
+          rm "$stage/launch.ok"
+          kill -TERM "$old_pid"
+          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.2.12 "" "$old_pid" "$report"
+          test "$(head -1 "$stage/launch.ok")" = 0.2.12
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.2.12
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.2.11
+          /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
+          echo "Installed 0.2.11, staged 0.2.12 and verified that the new app opened on macOS arm64."
