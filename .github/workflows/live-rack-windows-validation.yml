@@ -1,0 +1,40 @@
+name: Validate Live Rack Windows
+on:
+  push:
+    branches: [codex/live-rack-macos-validation]
+    paths: [.github/workflows/live-rack-windows-validation.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - name: Install, open and upgrade the Windows app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Join-Path $env:RUNNER_TEMP LiveRackSetup.exe
+          Invoke-WebRequest 'https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public/team-duck-live-rack-windows/Team_Duck_Live_Rack_0.4.0_Windows_x64.exe' -OutFile $package
+          if ((Get-FileHash $package).Hash -ne 'f7a9b41537960c20c2da804629da66e92c4fc6be96f3b4af497fe66db49be60e') { throw 'Checksum mismatch' }
+          function Install-Rack([string] $Arguments) {
+            $p = Start-Process $package -ArgumentList $Arguments -PassThru
+            if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Installer timed out' }
+            if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
+          }
+          Install-Rack '/S'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\Team Duck Live Rack\Team Duck Live Rack.exe'
+          if (!(Test-Path $app)) { throw 'App was not installed' }
+          if ((Get-Item $app).VersionInfo.ProductVersion -ne '0.4.0') { throw 'Wrong product version' }
+          $appProcess = Start-Process $app -PassThru
+          Start-Sleep 4
+          if ($appProcess.HasExited) { throw "App closed early with code $($appProcess.ExitCode)" }
+          Stop-Process -Id $appProcess.Id
+          $recovery = Start-Process $app -ArgumentList '--td-test-recovery' -PassThru
+          if (!$recovery.WaitForExit(40000)) { $recovery.Kill(); throw 'Recovery test timed out' }
+          if ($recovery.ExitCode -ne 0) { throw "Recovery test failed with code $($recovery.ExitCode)" }
+          Install-Rack '/UPDATE /S'
+          Start-Sleep 3
+          $relaunched = Get-Process -Name 'Team Duck Live Rack' -ErrorAction Stop
+          $relaunched | Stop-Process
+          Write-Host 'Install, launch, recovery and update relaunch passed.'
