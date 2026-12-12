@@ -12,6 +12,7 @@ from collections import deque
 import queue
 import re
 import sys
+import tempfile
 import subprocess
 import threading
 import time
@@ -91,6 +92,9 @@ class Shout:
         self.root = root
         root.title(f"Team Duck SHOUT {VERSION}")
         self.prepared_update = None
+        self.exit_choice = None
+        self.close_dialog = None
+        self.session_file = Path.home() / "Library" / "Application Support" / "Team Duck SHOUT" / "last-session.json"
         root.configure(background="#151614")
         root.minsize(1000, 540)
         self.apply_theme()
@@ -226,6 +230,11 @@ class Shout:
         self.vocab.bind("<<Modified>>", self.update_vocab_terms)
         self.update_vocab_terms()
         self.refresh()
+        self.restore_session()
+        self.session_baseline = self.session_json()
+        self.root.protocol("WM_DELETE_WINDOW", self.request_exit)
+        if sys.platform == "darwin":
+            self.root.createcommand("::tk::mac::Quit", self.request_exit)
         self.tick()
         ttk.Label(root, text="Developed by Rosas", style="Muted.TLabel").pack(anchor="e", padx=16, pady=(0, 8))
         self.root.after(1500, self.check_update)
@@ -826,6 +835,9 @@ class Shout:
     def append_chat(self, timestamp, label, color, sentence):
         clock = dt.datetime.fromtimestamp(timestamp).strftime("%H:%M:%S")
         self.history.append((clock, label, sentence))
+        self.render_chat(clock, label, color, sentence)
+
+    def render_chat(self, clock, label, color, sentence):
         follow = self.chat.yview()[1] >= .98
         self.chat.configure(state="normal")
         self.chat.tag_configure(color, foreground=color)
@@ -1126,6 +1138,10 @@ class Shout:
                 self.refresh_button.configure(state="normal")
                 self.model_selector.configure(state="readonly")
                 self.status.set("Captação parada.")
+                if self.exit_choice is not None:
+                    self.finish_exit()
+                    if self.exit_choice is not None:
+                        return
         now = time.monotonic()
         self.update_meters(now)
         if now >= self.alert_until:
@@ -1158,12 +1174,8 @@ class Shout:
                             else "Signal.Horizontal.TProgressbar")
             label.configure(text="CLIP" if clipping else f"{db:.0f} dBFS" if peak else "—")
 
-    def save_patch(self):
-        target = filedialog.asksaveasfilename(defaultextension=".json",
-            initialfile="SHOUT_Patch.json", filetypes=[("Patch SHOUT", "*.json")])
-        if not target:
-            return
-        patch = {
+    def patch_data(self):
+        return {
             "version": 1,
             "source_labels": self.source_labels,
             "gpi_port": self.gpi_port,
@@ -1177,8 +1189,13 @@ class Shout:
             "alerts": self.keywords.get("1.0", "end-1c"),
             "vocabulary": self.vocab.get("1.0", "end-1c"),
         }
+    def save_patch(self):
+        target = filedialog.asksaveasfilename(defaultextension=".json",
+            initialfile="SHOUT_Patch.json", filetypes=[("Patch SHOUT", "*.json")])
+        if not target:
+            return
         try:
-            Path(target).write_text(json.dumps(patch, ensure_ascii=False, indent=2), encoding="utf-8")
+            Path(target).write_text(json.dumps(self.patch_data(), ensure_ascii=False, indent=2), encoding="utf-8")
         except OSError as error:
             messagebox.showerror("Erro ao guardar patch", str(error))
 
@@ -1191,14 +1208,16 @@ class Shout:
             return
         try:
             patch = json.loads(Path(target).read_text(encoding="utf-8"))
-            if not isinstance(patch, dict) or patch.get("version") != 1:
-                raise ValueError("Formato de patch desconhecido.")
-            channels = patch.get("channels")
-            if not isinstance(channels, list) or not all(isinstance(row, dict) for row in channels):
-                raise ValueError("O patch contém canais inválidos.")
+            self.apply_patch(patch)
         except (OSError, ValueError) as error:
             messagebox.showerror("Erro ao abrir patch", str(error))
             return
+    def apply_patch(self, patch):
+        if not isinstance(patch, dict) or patch.get("version") != 1:
+            raise ValueError("Formato de patch desconhecido.")
+        channels = patch.get("channels")
+        if not isinstance(channels, list) or not all(isinstance(row, dict) for row in channels):
+            raise ValueError("O patch contém canais inválidos.")
         self.gpi_learning = False
         self.gpi.edges.clear()
         port = patch.get("gpi_port", 9000)
@@ -1255,6 +1274,96 @@ class Shout:
             update()
         self.update_active_channels()
         self.status.set(f"Patch aberto. Entradas indisponíveis: {missing}." if missing else "Patch aberto.")
+
+    def session_json(self):
+        return json.dumps({
+            "patch": self.patch_data(), "chat": self.history,
+            "model": self.model_selector.get(), "animations": self.animations.get(),
+        }, ensure_ascii=False, sort_keys=True)
+
+    def restore_session(self):
+        try:
+            session = json.loads(self.session_file.read_text(encoding="utf-8"))
+            if not isinstance(session, dict) or not isinstance(session.get("chat"), list):
+                raise ValueError("Formato de sessão desconhecido.")
+            self.apply_patch(session.get("patch"))
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError):
+            self.status.set("Não foi possível recuperar a última sessão guardada.")
+            return
+        model = session.get("model")
+        if isinstance(model, str) and model in RECOGNITION_MODELS:
+            self.model_selector.set(model)
+        if type(session.get("animations")) is bool:
+            self.animations.set(session["animations"])
+        colors = {name.get().strip(): color.get() for _, name, color in self.channels}
+        for item in session["chat"]:
+            if not isinstance(item, list) or len(item) != 3 or not all(isinstance(v, str) for v in item):
+                continue
+            clock, label, message = item
+            self.history.append((clock, label, message))
+            channel = label.split(" · ", 1)[-1] if label.startswith(("GPI · ", "Teste GPI · ")) else label
+            self.render_chat(clock, label, colors.get(channel, "#edcd92"), message)
+        self.status.set("Última sessão guardada recuperada.")
+
+    def request_exit(self):
+        if self.exit_choice is not None:
+            return
+        if self.close_dialog is not None:
+            self.close_dialog.lift()
+            return
+        if self.stop_event is None and self.session_json() == self.session_baseline:
+            self.begin_exit("discard")
+            return
+        dialog = tk.Toplevel(self.root)
+        self.close_dialog = dialog
+        dialog.title("Fechar a SHOUT")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        dialog.bind("<Destroy>", lambda event: setattr(self, "close_dialog", None) if event.widget is dialog else None)
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        frame = ttk.Frame(dialog, padding=18, style="Panel.TFrame")
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Guardar a sessão antes de sair?", style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(frame, text="O patch e o chat guardados são recuperados ao reabrir a SHOUT.",
+                  wraplength=430).pack(anchor="w", pady=(8, 15))
+        for label, choice in (("Cancelar", None), ("Sair sem guardar", "discard"), ("Guardar e sair", "save")):
+            ttk.Button(frame, text=label, style="Accent.TButton" if choice == "save" else "TButton",
+                       command=lambda selected=choice: self.confirm_exit(dialog, selected)).pack(side="right", padx=(6, 0))
+
+    def confirm_exit(self, dialog, choice):
+        dialog.destroy()
+        if choice is not None:
+            self.begin_exit(choice)
+
+    def begin_exit(self, choice):
+        self.exit_choice = choice
+        if self.stop_event is None:
+            self.finish_exit()
+        else:
+            self.stop_event.set()
+            self.start_button.configure(state="disabled")
+            self.status.set("A terminar a captação antes de fechar…")
+
+    def finish_exit(self):
+        if self.exit_choice == "save":
+            temporary = None
+            try:
+                self.session_file.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False,
+                                                 dir=self.session_file.parent) as output:
+                    temporary = Path(output.name)
+                    output.write(self.session_json())
+                temporary.replace(self.session_file)
+            except OSError as error:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
+                self.exit_choice = None
+                messagebox.showerror("Não foi possível guardar a sessão", str(error), parent=self.root)
+                return
+        self.root.destroy()
 
     def clear(self):
         self.generation += 1
