@@ -36,7 +36,7 @@ jobs:
           GGML_NATIVE: 'OFF'
           MACOSX_DEPLOYMENT_TARGET: '12.0'
         run: |
-          python -m pip install 'pyinstaller>=6.15,<7' 'numpy==1.26.4' 'scipy==1.13.1' sounddevice pillow cmake ninja 'pywhispercpp==1.5.1'
+          python -m pip install 'pyinstaller>=6.15,<7' 'numpy==1.26.4' 'scipy==1.13.1' certifi sounddevice pillow cmake ninja 'pywhispercpp==1.5.1'
           python -c 'import tkinter, numpy, scipy.signal, sounddevice; from pywhispercpp.model import Model'
       - name: Package the app
         run: |
@@ -63,7 +63,7 @@ jobs:
           draw.text((256, 438), "SHOUT", fill="#9cf359", font=font, anchor="mm")
           icon.save("TeamDuck.icns")
           PY
-          pyinstaller --noconfirm --windowed --onedir --icon TeamDuck.icns --name "Team Duck SHOUT" --osx-bundle-identifier pt.rosas.shout --collect-all pywhispercpp --collect-all _sounddevice_data shout/shout.py
+          pyinstaller --noconfirm --windowed --onedir --icon TeamDuck.icns --name "Team Duck SHOUT" --osx-bundle-identifier pt.rosas.shout --collect-data certifi --collect-all pywhispercpp --collect-all _sounddevice_data shout/shout.py
           /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string "A SHOUT usa a entrada de áudio para transcrever as comunicações."' "dist/Team Duck SHOUT.app/Contents/Info.plist"
           plist="dist/Team Duck SHOUT.app/Contents/Info.plist"
           display=$(python -c 'import runpy; print(runpy.run_path("shout/updater.py").get("DISPLAY_VERSION",0))')
@@ -86,10 +86,43 @@ jobs:
           if command -v SetFile >/dev/null; then SetFile -a C image; fi
           hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
           hdiutil verify "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
+      - name: Replace existing v13 in place
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHIP: ${{ matrix.chip }}
+        run: |
+          set -eu
+          base="Team-Duck-SHOUT-13-$CHIP"
+          gh release download shout-pkg-v13 -p "$base.pkg"
+          installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
+          app="$HOME/Applications/Team Duck SHOUT.app"
+          old=$(shasum "$app/Contents/MacOS/Team Duck SHOUT")
+          rm "$base.pkg"
+          base="Team-Duck-SHOUT-$SHOUT_VERSION-$CHIP"
+          mkdir payload
+          ditto "dist/Team Duck SHOUT.app" "payload/Team Duck SHOUT.app"
+          pkgbuild --root payload --analyze components.plist
+          /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' components.plist
+          pkgbuild --root payload --component-plist components.plist --install-location /Applications --identifier pt.rosas.shout.pkg --version "$SHOUT_VERSION" core.pkg
+          productbuild --synthesize --package core.pkg dist.xml
+          sed -i '' '/<installer-gui-script/a\
+              <title>Team Duck SHOUT 13</title><domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+          ' dist.xml
+          productbuild --distribution dist.xml --package-path . "$base.pkg"
+          installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
+          app="$HOME/Applications/Team Duck SHOUT.app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/Team Duck SHOUT" --check-runtime
+          test "$old" != "$(shasum "$app/Contents/MacOS/Team Duck SHOUT")"
+          cmp "$app/Contents/MacOS/Team Duck SHOUT" "dist/Team Duck SHOUT.app/Contents/MacOS/Team Duck SHOUT"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$SHOUT_VERSION"
+          SSL_CERT_FILE=/nonexistent SSL_CERT_DIR=/nonexistent "$app/Contents/MacOS/Team Duck SHOUT" --check-update-tls
       - uses: actions/upload-artifact@v4
         with:
           name: Team-Duck-SHOUT-${{ env.SHOUT_VERSION }}-${{ matrix.chip }}
-          path: '*.dmg'
+          path: |
+            *.dmg
+            *.pkg
           if-no-files-found: error
           compression-level: 0
   publish:
@@ -116,53 +149,6 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Version $version is already published."
           else
-            gh release create "$tag" "$intel" "$apple" --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT · revisão $version" --notes "Atualização para Apple Silicon e Intel. O número da revisão é interno."
+            gh release create "$tag" "$intel" "$apple" release/*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT · revisão $version" --notes "Atualização para Apple Silicon e Intel. O número da revisão é interno."
           fi
 
-  verify15:
-    needs: publish
-    if: github.event.head_commit.message == 'Publish SHOUT 13 internal revision 15'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26
-            chip: Apple-Silicon
-          - os: macos-26-intel
-            chip: Intel
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: shout-v13
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Apply update over original version 13 PKG
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHIP: ${{ matrix.chip }}
-        run: |
-          set -eu
-          base="Team-Duck-SHOUT-13-$CHIP"
-          gh release download shout-pkg-v13 -p "$base.pkg"
-          installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
-          gh api repos/$GITHUB_REPOSITORY/releases/tags/shout-v15 > release.json
-          python - <<'PY'
-          import sys, runpy, plistlib, subprocess, pathlib, json
-          p=pathlib.Path.home()/'Applications/Team Duck SHOUT.app'
-          exe=p/'Contents/MacOS/Team Duck SHOUT'
-          m=runpy.run_path('shout/updater.py')
-          assert m['VERSION']==13
-          sys.executable=str(exe)
-          sys.frozen=True
-          feed=pathlib.Path('feed.json').absolute()
-          feed.write_text(json.dumps([json.load(open('release.json'))]))
-          m['available_release'].__globals__['API']=feed.as_uri()
-          update=m['prepare_update']()
-          assert update[3]==15
-          m['install_update'](update)
-          assert plistlib.load(open(p/'Contents/Info.plist','rb'))['CFBundleVersion']=='15'
-          assert plistlib.load(open(p/'Contents/Info.plist','rb'))['CFBundleShortVersionString']=='13'
-          subprocess.run([exe,'--check-runtime'],check=True)
-          PY
