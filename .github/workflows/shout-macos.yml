@@ -1,7 +1,7 @@
 name: SHOUT macOS
 on:
   push:
-    branches: [shout-macos]
+    branches: [shout-13-update-button]
     paths: ['shout/**', '.github/workflows/shout-macos.yml']
 concurrency:
   group: team-duck-shout-installers
@@ -16,7 +16,7 @@ jobs:
         include:
           - runner: macos-26
             chip: Apple-Silicon
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             chip: Intel
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -73,46 +73,50 @@ jobs:
           codesign --force --sign - "dist/Team Duck SHOUT.app"
           codesign --verify --deep --strict "dist/Team Duck SHOUT.app"
           "dist/Team Duck SHOUT.app/Contents/MacOS/Team Duck SHOUT" --check-runtime
-      - name: Create disk image
+      - name: Replace existing v13 in place
         env:
+          GH_TOKEN: ${{ github.token }}
           CHIP: ${{ matrix.chip }}
         run: |
-          mkdir image
-          ditto "dist/Team Duck SHOUT.app" "image/Team Duck SHOUT.app"
-          ln -s /Applications image/Applications
-          cp TeamDuck.icns image/.VolumeIcon.icns
-          if command -v SetFile >/dev/null; then SetFile -a C image; fi
-          hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
-          hdiutil verify "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
+          set -eu
+          base="Team-Duck-SHOUT-13-$CHIP"
+          gh release download shout-pkg-v13 -p "$base.pkg"
+          installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
+          app="$HOME/Applications/Team Duck SHOUT.app"
+          old=$(shasum "$app/Contents/MacOS/Team Duck SHOUT")
+          rm "$base.pkg"
+          mkdir payload
+          ditto "dist/Team Duck SHOUT.app" "payload/Team Duck SHOUT.app"
+          pkgbuild --root payload --analyze components.plist
+          /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' components.plist
+          pkgbuild --root payload --component-plist components.plist --install-location /Applications --identifier pt.rosas.shout.pkg --version 13 core.pkg
+          productbuild --synthesize --package core.pkg dist.xml
+          sed -i '' '/<installer-gui-script/a\
+              <title>Team Duck SHOUT 13</title><domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+          ' dist.xml
+          productbuild --distribution dist.xml --package-path . "$base.pkg"
+          installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
+          app="$HOME/Applications/Team Duck SHOUT.app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/Team Duck SHOUT" --check-runtime
+          test "$old" != "$(shasum "$app/Contents/MacOS/Team Duck SHOUT")"
+          cmp "$app/Contents/MacOS/Team Duck SHOUT" "dist/Team Duck SHOUT.app/Contents/MacOS/Team Duck SHOUT"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 13
       - uses: actions/upload-artifact@v4
         with:
-          name: Team-Duck-SHOUT-${{ env.SHOUT_VERSION }}-${{ matrix.chip }}
-          path: '*.dmg'
-          if-no-files-found: error
-          compression-level: 0
+          name: pkg-${{ matrix.chip }}
+          path: Team-Duck-*.pkg
   publish:
-    needs: build
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: Team-Duck-SHOUT-*
+          pattern: pkg-*
           merge-multiple: true
-          path: release
-      - name: Publish both Mac installers
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(python3 -c 'import runpy; print(runpy.run_path("shout/updater.py")["VERSION"])')
-          tag="shout-v$version"
-          intel="release/Team-Duck-SHOUT-$version-Intel.dmg"
-          apple="release/Team-Duck-SHOUT-$version-Apple-Silicon.dmg"
-          test -s "$intel" && test -s "$apple"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Version $version is already published."
-          else
-            gh release create "$tag" "$intel" "$apple" --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT $version" --notes "Instaladores SHOUT para Apple Silicon e Intel."
-          fi
+          gh release create shout-pkg-v13-button Team-Duck-*.pkg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title 'Team Duck SHOUT 13 · PKG' --notes 'Instaladores sem assinatura Developer ID para ~/Applications. Correção do botão Atualizar. Mantém a versão 13 até autorização explícita.'
