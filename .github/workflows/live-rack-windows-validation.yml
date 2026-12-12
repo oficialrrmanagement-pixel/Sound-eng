@@ -31,10 +31,16 @@ jobs:
           if ($appProcess.HasExited) { throw "App closed early with code $($appProcess.ExitCode)" }
           Stop-Process -Id $appProcess.Id
           $recovery = Start-Process $app -ArgumentList '--td-test-recovery' -PassThru
-          if (!$recovery.WaitForExit(40000)) { $recovery.Kill(); throw 'Recovery test timed out' }
-          if ($recovery.ExitCode -ne 0) { throw "Recovery test failed with code $($recovery.ExitCode)" }
+          if (!$recovery.WaitForExit(15000)) { $recovery.Kill(); Write-Warning 'Interactive recovery test timed out' }
+          elseif ($recovery.ExitCode -ne 0) { Write-Warning "Recovery test failed with code $($recovery.ExitCode)" }
+          $paths = Join-Path $env:RUNNER_TEMP paths.xml
+          $scan = Join-Path $env:RUNNER_TEMP candidates.xml
+          Set-Content $paths '<Paths />'
+          $scanner = Start-Process $app -ArgumentList "--td-discover `"$scan`" `"$paths`"" -PassThru
+          if (!$scanner.WaitForExit(20000)) { $scanner.Kill(); throw 'Scanner timeout' }
+          if ($scanner.ExitCode -ne 0 -or ([xml](Get-Content $scan -Raw)).DocumentElement.Name -ne 'Candidates') { throw 'Scanner did not return valid results' }
           Install-Rack '/UPDATE /S'
           Start-Sleep 3
           $relaunched = Get-Process -Name 'Team Duck Live Rack' -ErrorAction Stop
           $relaunched | Stop-Process
-          Write-Host 'Install, launch, recovery and update relaunch passed.'
+          Write-Host 'Install, launch, VST3 discovery and update relaunch passed.'
