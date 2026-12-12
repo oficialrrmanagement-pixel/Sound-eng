@@ -28,6 +28,17 @@ jobs:
           $dp = Start-Process $diag -PassThru
           if (!$dp.WaitForExit(6000)) { $dp.Kill() }
           Write-Host "Diagnostic WinMain: $(Test-Path (Join-Path $env:TEMP duck-winmain)); JUCE: $(Test-Path (Join-Path $env:TEMP duck-juce))"
+          $probe = Join-Path $env:RUNNER_TEMP DuckProbe.exe
+          Invoke-WebRequest 'https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public/team-duck-live-rack-windows/Team_Duck_Live_Rack_0.4.98_Windows_x64.exe' -OutFile $probe
+          Unblock-File $probe
+          $probePaths = Join-Path $env:TEMP paths.xml
+          $probeResult = Join-Path $env:TEMP found.xml
+          Set-Content $probePaths '<Paths />'
+          $pp = Start-Process $probe -ArgumentList "--td-discover `"$probeResult`" `"$probePaths`"" -PassThru
+          if (!$pp.WaitForExit(8000)) { $pp.Kill() } else { Write-Host "Probe exit: $($pp.ExitCode)" }
+          $trace = Join-Path $env:TEMP duck-trace.txt
+          if (Test-Path $trace) { Get-Content $trace } else { Write-Host 'No startup trace' }
+          if (Test-Path $probeResult) { Get-Content $probeResult -TotalCount 6 }
           Install-Rack '/S'
           $app = Join-Path $env:LOCALAPPDATA 'Programs\Team Duck Live Rack\Team Duck Live Rack.exe'
           if (!(Test-Path $app)) { throw 'App was not installed' }
