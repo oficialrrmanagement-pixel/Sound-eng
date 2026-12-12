@@ -1,0 +1,64 @@
+name: SHOUT Windows beta
+on:
+  push:
+    branches: [shout-windows]
+    paths: ['shout/**', '.github/workflows/shout-windows.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: shout
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dependencies
+        run: |
+          python -m pip install pyinstaller certifi requests pillow sounddevice==0.5.6 numpy==1.26.4 scipy==1.13.1 pywhispercpp==1.5.1
+          if ($LASTEXITCODE) { exit 1 }
+          if (!(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          python -c "import ast,base64,io; from PIL import Image; logo=next(n.value.value for n in ast.parse(open('shout.py',encoding='utf8').read()).body if isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='TEAM_DUCK_LOGO'); Image.open(io.BytesIO(base64.b64decode(logo))).convert('RGBA').resize((256,256)).save('duck.ico')"
+      - name: Test Windows interface and sessions
+        run: |
+          python shout.py --smoke-test smoke.log
+          Get-Content smoke.log
+          if (!(Select-String PASS smoke.log)) { throw "test failed" }
+      - name: Freeze
+        run: |
+          pyinstaller --noconfirm --windowed --onedir --icon duck.ico --name "Team Duck SHOUT" --collect-all pywhispercpp --collect-all _sounddevice_data --collect-data certifi --copy-metadata pywhispercpp shout.py
+      - name: Create installer
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Qp windows.iss
+      - name: Install and test actual EXE
+        run: |
+          $pkg=(Get-ChildItem Output/*.exe).FullName
+          $p=Start-Process $pkg -ArgumentList '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES' -Wait -PassThru
+          if ($p.ExitCode) { throw "Installation failed" }
+          $exe="$env:LOCALAPPDATA\Programs\Team Duck SHOUT\Team Duck SHOUT.exe"
+          curl.exe -fsSL --retry 2 --max-time 80 https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin -o tiny.bin
+          if ($LASTEXITCODE) { throw "Model unavailable" }
+          $p=Start-Process $exe -ArgumentList '--smoke-test installed.log tiny.bin' -WorkingDirectory $PWD -PassThru
+          if (!$p.WaitForExit(90000)) { throw "Startup timed out" }
+          Get-Content installed.log
+          if ($p.ExitCode -or !(Select-String PASS installed.log)) { throw "Installed EXE failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHOUT-Windows
+          path: shout/Output/*.exe
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SHOUT-Windows
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create shout-win-v1 Team-Duck-SHOUT-Windows-x64-1.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Team Duck SHOUT 13 · Windows x64 Beta 1' --notes 'Instalador de teste sem assinatura digital. Requer internet para obter o modelo de voz na primeira utilização. Testar antes de usar em concerto.'
