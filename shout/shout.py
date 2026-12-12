@@ -22,11 +22,20 @@ from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
 import numpy as np
+if sys.platform == 'win32':
+    os.environ.setdefault("SD_ENABLE_ASIO", "1")
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, 'w')
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, 'w')
 import sounddevice as sd
 from gnomes import MASCOTS
 from gpi import ADDRESS, SignalInput
 from rrcs import RrcsInput
-from updater import DISPLAY_VERSION as VERSION, VERSION as BUILD, install_update, prepare_update
+if sys.platform == 'win32':
+    from windows_update import DISPLAY_VERSION as VERSION, VERSION as BUILD, install_update, prepare_update
+else:
+    from updater import DISPLAY_VERSION as VERSION, VERSION as BUILD, install_update, prepare_update
 from pywhispercpp.model import Model
 from scipy.signal import resample_poly
 
@@ -94,7 +103,8 @@ class Shout:
         self.prepared_update = None
         self.exit_choice = None
         self.close_dialog = None
-        self.session_file = Path.home() / "Library" / "Application Support" / "Team Duck SHOUT" / "last-session.json"
+        data = Path(os.environ["LOCALAPPDATA"]) if sys.platform == "win32" else Path.home() / "Library" / "Application Support"
+        self.session_file = data / "Team Duck SHOUT" / "last-session.json"
         root.configure(background="#151614")
         root.minsize(1000, 540)
         self.apply_theme()
@@ -190,6 +200,12 @@ class Shout:
         scroll.pack(side="right", fill="y")
         canvas.pack(side="left", fill="both", expand=True)
         canvas.configure(yscrollcommand=scroll.set)
+        if sys.platform == "win32":
+            def on_wheel(event):
+                if str(event.widget).startswith(str(canvas)):
+                    canvas.yview_scroll(-int(event.delta / 120), "units")
+                    return "break"
+            root.bind_all("<MouseWheel>", on_wheel, add="+")
         self.inputs = ttk.Frame(canvas, style="Panel.TFrame")
         canvas.create_window((0, 0), window=self.inputs, anchor="nw")
         self.inputs.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
@@ -328,8 +344,9 @@ class Shout:
             self.status.set(f"Erro ao atualizar entradas: {error}")
             return
         self.devices = {i: device for i, device in enumerate(sources) if device["max_input_channels"]}
+        apis = sd.query_hostapis()
         self.input_options = {
-            f'{device["name"]} [{i}] · Entrada {port + 1}': (i, port)
+            (f'{apis[device["hostapi"]]["name"]} · ' if sys.platform == "win32" else "") + f'{device["name"]} [{i}] · Entrada {port + 1}': (i, port)
             for i, device in self.devices.items()
             for port in range(device["max_input_channels"])
         }
@@ -1428,7 +1445,16 @@ if __name__ == "__main__":
     if "--check-runtime" in sys.argv:
         sd.query_devices()
         sys.exit(0)
+    if sys.platform == "win32":
+        import multiprocessing
+        multiprocessing.freeze_support()
+        if "--smoke-test" in sys.argv:
+            from win_smoke import run
+            run(Shout, matches, Model)
+            sys.exit(0)
     root = tk.Tk()
+    if sys.platform == "win32":
+        root.state("zoomed")
     app = Shout(root)
     try:
         root.mainloop()
@@ -1442,4 +1468,6 @@ if __name__ == "__main__":
         try:
             install_update(app.prepared_update)
         except OSError as error:
+            if sys.platform == "win32":
+                messagebox.showerror("Atualização SHOUT", str(error))
             print(f"Não foi possível instalar a atualização: {error}", file=sys.stderr)
