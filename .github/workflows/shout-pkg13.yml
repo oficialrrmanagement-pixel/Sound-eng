@@ -1,0 +1,90 @@
+name: SHOUT 13 macOS PKG
+on:
+  push:
+    branches: [shout-macos]
+    paths: ['.github/workflows/shout-pkg13.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            chip: Apple-Silicon
+          - os: macos-26-intel
+            chip: Intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: shout-v13
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Package and install for current user
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHIP: ${{ matrix.chip }}
+        run: |
+          set -eu
+          base="Team-Duck-SHOUT-13-$CHIP"
+          gh release download shout-v13 -p "$base.dmg"
+          gh release view shout-v13 --json assets --jq '.assets[]|select(.name=="'"$base"'.dmg")|.digest' | grep -Fx "sha256:$(shasum -a 256 "$base.dmg" | cut -d' ' -f1)"
+          mkdir mount payload
+          hdiutil attach "$base.dmg" -readonly -nobrowse -mountpoint "$PWD/mount"
+          ditto "mount/Team Duck SHOUT.app" "payload/Team Duck SHOUT.app"
+          hdiutil detach "$PWD/mount"
+          pkgbuild --root payload --analyze components.plist
+          /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' components.plist
+          pkgbuild --root payload --component-plist components.plist --install-location /Applications --identifier pt.rosas.shout.pkg --version 13 core.pkg
+          productbuild --synthesize --package core.pkg dist.xml
+          sed -i '' '/<installer-gui-script/a\
+              <title>Team Duck SHOUT 13</title><domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+          ' dist.xml
+          productbuild --distribution dist.xml --package-path . "$base.pkg"
+          installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
+          app="$HOME/Applications/Team Duck SHOUT.app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/Team Duck SHOUT" --check-runtime
+      - name: Test update using authenticated GitHub release list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/$GITHUB_REPOSITORY/releases/tags/shout-v14 > release.json
+          python - <<'PY'
+          import sys, runpy, plistlib, subprocess, pathlib, json
+          p=pathlib.Path.home()/'Applications/Team Duck SHOUT.app'
+          exe=p/'Contents/MacOS/Team Duck SHOUT'
+          m=runpy.run_path('shout/updater.py')
+          assert m['VERSION']==13
+          sys.executable=str(exe)
+          sys.frozen=True
+          feed=pathlib.Path('feed.json').absolute()
+          feed.write_text(json.dumps([json.load(open('release.json'))]))
+          m['available_release'].__globals__['API']=feed.as_uri()
+          update=m['prepare_update']()
+          assert update[3]==14
+          m['install_update'](update)
+          assert plistlib.load(open(p/'Contents/Info.plist','rb'))['CFBundleVersion']=='14'
+          subprocess.run([exe,'--check-runtime'],check=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.chip }}
+          path: Team-Duck-*.pkg
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create shout-pkg-v13 Team-Duck-*.pkg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title 'Team Duck SHOUT 13 · PKG' --notes 'Instaladores sem assinatura Developer ID para ~/Applications. A versão 13 procura atualizações ao abrir.'
