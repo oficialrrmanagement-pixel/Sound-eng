@@ -10,7 +10,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 10
     steps:
-      - name: Validate upgrade to 0.2.15 on macOS
+      - name: Validate upgrade to 0.2.16 on macOS
         shell: bash
         run: |
           set -euo pipefail
@@ -19,10 +19,10 @@ jobs:
           work="$RUNNER_TEMP/live-rack-validation"
           mkdir -p "$work"
           storage=https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.2.14_Apple_Silicon.zip" -o "$work/base.zip"
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.2.15_Apple_Silicon.zip" -o "$work/update.zip"
-          echo "484e12a6dc19b854802aaed5856ac9732dc112e722f53436d366c838baeee8bf  $work/base.zip" | shasum -a 256 -c
-          echo "c83efe29ffb47b88329fbe81fcd5ed1be75ef162d12757fcaf76033be1a58f7b  $work/update.zip" | shasum -a 256 -c
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.2.15_Apple_Silicon.zip" -o "$work/base.zip"
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.2.16_Apple_Silicon.zip" -o "$work/update.zip"
+          echo "c83efe29ffb47b88329fbe81fcd5ed1be75ef162d12757fcaf76033be1a58f7b  $work/base.zip" | shasum -a 256 -c
+          echo "afbc5f2fcf277786a663b7631069365c2e02a02048005f8493d2409222020029  $work/update.zip" | shasum -a 256 -c
           /usr/bin/ditto -x -k "$work/base.zip" "$work/base"
           app="/Applications/Team Duck Live Rack.app"
           test ! -e "$app"
@@ -44,23 +44,51 @@ jobs:
           end = binary.index(b"\0", start)
           pathlib.Path(sys.argv[2]).write_bytes(binary[start:end])
           PY
-          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.2.15 c83efe29ffb47b88329fbe81fcd5ed1be75ef162d12757fcaf76033be1a58f7b 0 "$report"
+          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.2.16 afbc5f2fcf277786a663b7631069365c2e02a02048005f8493d2409222020029 0 "$report"
           test "$(head -1 "$stage/result.txt")" = OK
-          printf '%s\n%s\n' 0.2.14 "$stage/launch.ok" > "$request"
+          printf '%s\n%s\n' 0.2.15 "$stage/launch.ok" > "$request"
           /usr/bin/open -n "$app"
           for i in {1..40}; do [[ -s "$stage/launch.ok" ]] && break; sleep 0.25; done
           if [[ ! -s "$stage/launch.ok" ]]; then pgrep -fl "Team Duck Live Rack" || true; fi
-          test "$(head -1 "$stage/launch.ok")" = 0.2.14
+          test "$(head -1 "$stage/launch.ok")" = 0.2.15
           old_pid=$(sed -n '2p' "$stage/launch.ok")
           [[ "$old_pid" =~ ^[0-9]+$ ]]
           rm "$stage/launch.ok"
           kill -TERM "$old_pid"
-          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.2.15 "" "$old_pid" "$report"
-          test "$(head -1 "$stage/launch.ok")" = 0.2.15
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.2.15
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.2.14
+          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.2.16 "" "$old_pid" "$report"
+          test "$(head -1 "$stage/launch.ok")" = 0.2.16
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.2.16
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.2.15
           /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
           new_pid=$(sed -n '2p' "$stage/launch.ok")
           sleep 2
           kill -0 "$new_pid"
-          echo "Installed 0.2.14, staged 0.2.15 and verified that the new app opened on macOS arm64."
+          echo "Installed 0.2.15, staged 0.2.16 and verified that the new app opened on macOS arm64."
+
+      - name: Capture the redesigned window
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/rack-window.swift" <<'SWIFT'
+          import CoreGraphics
+          let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+          for window in windows {
+              if window[kCGWindowOwnerName as String] as? String == "Team Duck Live Rack",
+                 window[kCGWindowLayer as String] as? Int == 0,
+                 let number = window[kCGWindowNumber as String] as? Int {
+                  print(number)
+                  break
+              }
+          }
+          SWIFT
+          window=$(/usr/bin/swift "$RUNNER_TEMP/rack-window.swift")
+          test -n "$window"
+          /usr/sbin/screencapture -o -x -l "$window" "$RUNNER_TEMP/Team_Duck_Live_Rack_0.2.16.png"
+      - name: Upload the preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-rack-preview
+          path: ${{ runner.temp }}/Team_Duck_Live_Rack_0.2.16.png
+          if-no-files-found: ignore
+          retention-days: 7
