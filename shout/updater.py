@@ -51,7 +51,7 @@ def prepare_update():
     target = Path(sys.executable).resolve().parents[2]
     allowed = {Path("/Applications").resolve(), (Path.home() / "Applications").resolve()}
     if not target.is_dir() or target.parent not in allowed or not os.access(target.parent, os.W_OK):
-        return None
+        raise OSError("Abre o SHOUT instalado na pasta Aplicações do teu utilizador.")
     release = available_release()
     if release is None:
         return None
