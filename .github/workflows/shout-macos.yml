@@ -107,7 +107,7 @@ jobs:
           name: pkg-${{ matrix.chip }}
           path: Team-Duck-*.pkg
   publish:
-    needs: package
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
