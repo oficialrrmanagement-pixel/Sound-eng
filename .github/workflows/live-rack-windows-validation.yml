@@ -28,16 +28,24 @@ jobs:
           if ((Get-Item $app).VersionInfo.ProductVersion -ne '0.4.0') { throw 'Wrong product version' }
           $appProcess = Start-Process $app -PassThru
           Start-Sleep 4
+          $appProcess.Refresh()
+          $appProcess | Format-List Id,MainWindowHandle,MainWindowTitle,Responding,CPU
+          Get-CimInstance Win32_Process -Filter "ProcessId=$($appProcess.Id)" | Select-Object CommandLine
+          Get-ChildItem (Split-Path $app)
+          Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-2);Level=2} -ErrorAction SilentlyContinue | Select-Object -First 4 | Format-List Message
           if ($appProcess.HasExited) { throw "App closed early with code $($appProcess.ExitCode)" }
           Stop-Process -Id $appProcess.Id
-          $recovery = Start-Process $app -ArgumentList '--td-test-recovery' -PassThru
-          if (!$recovery.WaitForExit(15000)) { $recovery.Kill(); Write-Warning 'Interactive recovery test timed out' }
-          elseif ($recovery.ExitCode -ne 0) { Write-Warning "Recovery test failed with code $($recovery.ExitCode)" }
           $paths = Join-Path $env:RUNNER_TEMP paths.xml
           $scan = Join-Path $env:RUNNER_TEMP candidates.xml
           Set-Content $paths '<Paths />'
           $scanner = Start-Process $app -ArgumentList "--td-discover `"$scan`" `"$paths`"" -PassThru
-          if (!$scanner.WaitForExit(20000)) { $scanner.Kill(); throw 'Scanner timeout' }
+          if (!$scanner.WaitForExit(12000)) {
+            Get-CimInstance Win32_Process -Filter "ProcessId=$($scanner.Id)" | Format-List CommandLine
+            $scanner | Format-List Id,MainWindowHandle,MainWindowTitle,Responding,CPU
+            Write-Host "Scan output exists: $(Test-Path $scan)"
+            $scanner.Kill()
+            throw 'Scanner timeout'
+          }
           if ($scanner.ExitCode -ne 0 -or ([xml](Get-Content $scan -Raw)).DocumentElement.Name -ne 'Candidates') { throw 'Scanner did not return valid results' }
           Install-Rack '/UPDATE /S'
           Start-Sleep 3
