@@ -11,20 +11,41 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import urllib.error
+import ssl
+import certifi
 
 DISPLAY_VERSION = 13
-VERSION = 15
+VERSION = 16
 REPO = "oficialrrmanagement-pixel/Sound-eng"
 PREFIX = f"https://github.com/{REPO}/releases/download/"
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
 IDENTIFIER = "pt.rosas.shout"
 
 
+def open_secure(url, timeout):
+    context = ssl.create_default_context(cafile=certifi.where())
+    return urllib.request.urlopen(url, timeout=timeout, context=context)
+
+
+def check_update_tls():
+    # A GitHub API quota response also proves that the verified handshake succeeded.
+    try:
+        available_release()
+    except urllib.error.HTTPError as error:
+        if error.code not in (403, 429):
+            raise
+        error.close()
+    with open_secure(PREFIX + "shout-v15/Team-Duck-SHOUT-15-Apple-Silicon.dmg", 40) as response:
+        if not response.read(16):
+            raise ValueError("Empty asset")
+
+
 def available_release():
     chip = {"arm64": "Apple-Silicon", "x86_64": "Intel"}.get(platform.machine())
     if not chip:
         return None
-    with urllib.request.urlopen(API, timeout=8) as response:
+    with open_secure(API, timeout=20) as response:
         releases = json.loads(response.read(2_000_000))
     candidates = []
     for release in releases:
@@ -65,7 +86,7 @@ def prepare_update():
     try:
         digest = hashlib.sha256()
         total = 0
-        with urllib.request.urlopen(url, timeout=15) as response, image.open("wb") as file:
+        with open_secure(url, timeout=45) as response, image.open("wb") as file:
             while chunk := response.read(1024 * 1024):
                 total += len(chunk)
                 if total > size:
