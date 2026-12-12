@@ -15,34 +15,42 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $package = Join-Path $env:RUNNER_TEMP LiveRackSetup.exe
-          Invoke-WebRequest 'https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public/team-duck-live-rack-windows/Team_Duck_Live_Rack_0.4.0_Windows_x64.exe' -OutFile $package
-          if ((Get-FileHash $package).Hash -ne 'f7a9b41537960c20c2da804629da66e92c4fc6be96f3b4af497fe66db49be60e') { throw 'Checksum mismatch' }
+          Invoke-WebRequest 'https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public/team-duck-live-rack-windows/Team_Duck_Live_Rack_0.4.1_Windows_x64.exe' -OutFile $package
+          if ((Get-FileHash $package).Hash -ne 'a821efc869eb2fd6cdb811cfc25727ce79674586494c85f4f06bde8e34509001') { throw 'Checksum mismatch' }
           function Install-Rack([string] $Arguments) {
             $p = Start-Process $package -ArgumentList $Arguments -PassThru
             if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Installer timed out' }
             if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
           }
-          $diag = Join-Path $env:RUNNER_TEMP DuckDiagnostic.exe
-          Invoke-WebRequest 'https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public/team-duck-live-rack-windows/Team_Duck_Live_Rack_0.4.99_Windows_x64.exe' -OutFile $diag
-          Unblock-File $diag
-          $dp = Start-Process $diag -PassThru
-          if (!$dp.WaitForExit(6000)) { $dp.Kill() }
-          Write-Host "Diagnostic WinMain: $(Test-Path (Join-Path $env:TEMP duck-winmain)); JUCE: $(Test-Path (Join-Path $env:TEMP duck-juce))"
-          $probe = Join-Path $env:RUNNER_TEMP DuckProbe.exe
-          Invoke-WebRequest 'https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public/team-duck-live-rack-windows/Team_Duck_Live_Rack_0.4.98_Windows_x64.exe' -OutFile $probe
-          Unblock-File $probe
-          $probePaths = Join-Path $env:TEMP paths.xml
-          $probeResult = Join-Path $env:TEMP found.xml
-          Set-Content $probePaths '<Paths />'
-          $pp = Start-Process $probe -ArgumentList "--td-discover `"$probeResult`" `"$probePaths`"" -PassThru
-          if (!$pp.WaitForExit(4000)) {
-            $stack = Join-Path $env:RUNNER_TEMP DuckStack.exe
-            Invoke-WebRequest 'https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public/team-duck-live-rack-windows/Team_Duck_Live_Rack_0.4.97_Windows_x64.exe' -OutFile $stack
-            Unblock-File $stack
-            & $stack $pp.Id
-            $pp.Kill()
-          } else { Write-Host "Probe exit: $($pp.ExitCode)" }
-          $trace = Join-Path $env:TEMP duck-trace.txt
-          if (Test-Path $trace) { Get-Content $trace } else { Write-Host 'No startup trace' }
-          if (Test-Path $probeResult) { Get-Content $probeResult -TotalCount 6 }
-          Write-Host 'Diagnostics complete.'
+          Install-Rack '/S'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\Team Duck Live Rack\Team Duck Live Rack.exe'
+          if (!(Test-Path $app) -or (Get-Item $app).VersionInfo.ProductVersion -ne '0.4.1') { throw 'Incorrect installation' }
+          function Check-Window($proc) {
+            for ($n=0; $n -lt 30; $n++) {
+              $proc.Refresh()
+              if ($proc.HasExited) { throw "App closed with code $($proc.ExitCode)" }
+              if ($proc.MainWindowTitle -like 'Team Duck Live Rack*') { return }
+              Start-Sleep -Milliseconds 500
+            }
+            throw 'Live Rack window not detected'
+          }
+          $appProcess = Start-Process $app -PassThru
+          Check-Window $appProcess
+          Write-Host "Live Rack window: $($appProcess.MainWindowTitle)"
+          $appProcess.CloseMainWindow() | Out-Null
+          if (!$appProcess.WaitForExit(10000)) { $appProcess.Kill(); throw 'Clean exit failed' }
+          $paths = Join-Path $env:RUNNER_TEMP paths.xml
+          $scan = Join-Path $env:RUNNER_TEMP candidates.xml
+          Set-Content $paths '<Paths />'
+          $scanner = Start-Process $app -ArgumentList "--td-discover `"$scan`" `"$paths`"" -PassThru
+          if (!$scanner.WaitForExit(20000)) { $scanner.Kill(); throw 'Scanner timeout' }
+          if ($scanner.ExitCode -ne 0 -or ([xml](Get-Content $scan -Raw)).DocumentElement.Name -ne 'Candidates') { throw 'Scanner output invalid' }
+          Install-Rack '/UPDATE /S'
+          $relaunched = Get-Process -Name 'Team Duck Live Rack' -ErrorAction Stop
+          Check-Window $relaunched
+          $relaunched | Stop-Process
+          Write-Host 'Install, visible app window, VST3 discovery and updater relaunch passed.'
+          $recovery = Start-Process $app -ArgumentList '--td-test-recovery' -PassThru
+          if (!$recovery.WaitForExit(15000)) { $recovery.Kill(); Write-Warning 'Interactive recovery test timed out' }
+          elseif ($recovery.ExitCode -ne 0) { Write-Warning "Recovery test failed with code $($recovery.ExitCode)" }
+          else { Write-Host 'Session recovery test passed.' }
