@@ -82,7 +82,7 @@ jobs:
           work="$RUNNER_TEMP/live-rack-validation"
           app="/Applications/Team Duck Live Rack.app"
           exe="$app/Contents/MacOS/Team Duck Live Rack"
-          lipo -verify_arch x86_64 arm64 "$exe"
+          lipo "$exe" -verify_arch x86_64 arm64
           codesign --verify --strict --all-architectures "$app"
           mkdir "$work/pkgroot"
           ditto -x -k "$work/update.zip" "$work/pkgroot"
