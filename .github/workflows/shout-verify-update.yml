@@ -6,7 +6,31 @@ on:
 permissions:
   contents: read
 jobs:
+  publish14:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48977581678
+          pattern: Team-Duck-SHOUT-*
+          merge-multiple: true
+          path: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git diff --exit-code dc494efd65432488e8c4f3cdcbb9330e5c05db2a HEAD -- shout || git fetch origin dc494efd65432488e8c4f3cdcbb9330e5c05db2a
+          git diff --exit-code dc494efd65432488e8c4f3cdcbb9330e5c05db2a HEAD -- shout
+          if ! gh release view shout-v14 >/dev/null 2>&1; then
+            gh release create shout-v14 release/Team-Duck-SHOUT-14-{Intel,Apple-Silicon}.dmg --latest=false --target "$GITHUB_SHA" --title "Team Duck SHOUT 14" --notes "Guardar e sair, sair sem guardar ou cancelar. Recuperação do patch e do chat ao reabrir."
+          fi
   verify:
+    needs: publish14
     strategy:
       fail-fast: false
       matrix:
