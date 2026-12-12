@@ -1,0 +1,65 @@
+name: Verify SHOUT 12 to 13 update on macOS
+on:
+  push:
+    branches: [shout-macos]
+    paths: ['.github/workflows/shout-verify-update.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            chip: Apple-Silicon
+          - runner: macos-26-intel
+            chip: Intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: shout-v12
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run the version 12 updater against the public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHIP: ${{ matrix.chip }}
+        run: |
+          set -euo pipefail
+          for i in {1..30}; do
+            if gh release view shout-v13 --json assets --jq '.assets | length' 2>/dev/null | grep -qx 2; then break; fi
+            sleep 25
+          done
+          gh release view shout-v13 --json assets --jq '.assets | length' | grep -qx 2
+          dmg="Team-Duck-SHOUT-12-$CHIP.dmg"
+          gh release download shout-v12 -p "$dmg"
+          mount="$(mktemp -d)"
+          mkdir -p "$HOME/Applications"
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount"
+          ditto "$mount/Team Duck SHOUT.app" "$HOME/Applications/Team Duck SHOUT.app"
+          hdiutil detach "$mount"
+          python - <<'PY'
+          import plistlib
+          import runpy
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          bundle = Path.home() / "Applications" / "Team Duck SHOUT.app"
+          executable = bundle / "Contents" / "MacOS" / "Team Duck SHOUT"
+          module = runpy.run_path("shout/updater.py")
+          assert module["VERSION"] == 12
+          sys.frozen = True
+          sys.executable = str(executable)
+          prepared = module["prepare_update"]()
+          assert prepared and prepared[3] == 13, prepared
+          module["install_update"](prepared)
+          with (bundle / "Contents" / "Info.plist").open("rb") as stream:
+              assert plistlib.load(stream)["CFBundleVersion"] == "13"
+          subprocess.run([str(executable), "--check-runtime"], check=True, timeout=30)
+          print("The actual SHOUT 12 updater installed SHOUT 13 and the new runtime opened.")
+          PY
