@@ -22,6 +22,12 @@ jobs:
             if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Installer timed out' }
             if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
           }
+          $diag = Join-Path $env:RUNNER_TEMP DuckDiagnostic.exe
+          Invoke-WebRequest 'https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public/team-duck-live-rack-windows/Team_Duck_Live_Rack_0.4.99_Windows_x64.exe' -OutFile $diag
+          Unblock-File $diag
+          $dp = Start-Process $diag -PassThru
+          if (!$dp.WaitForExit(6000)) { $dp.Kill() }
+          Write-Host "Diagnostic WinMain: $(Test-Path (Join-Path $env:TEMP duck-winmain)); JUCE: $(Test-Path (Join-Path $env:TEMP duck-juce))"
           Install-Rack '/S'
           $app = Join-Path $env:LOCALAPPDATA 'Programs\Team Duck Live Rack\Team Duck Live Rack.exe'
           if (!(Test-Path $app)) { throw 'App was not installed' }
@@ -34,6 +40,12 @@ jobs:
           Get-ChildItem (Split-Path $app)
           Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-2);Level=2} -ErrorAction SilentlyContinue | Select-Object -First 4 | Format-List Message
           if ($appProcess.HasExited) { throw "App closed early with code $($appProcess.ExitCode)" }
+          if (!$appProcess.MainWindowHandle) {
+            $cdb = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers" -Filter cdb.exe -Recurse -ErrorAction SilentlyContinue | Where-Object FullName -Match 'x64' | Select-Object -First 1
+            if ($cdb) {
+              & $cdb.FullName -p $appProcess.Id -c '~* k;qd'
+            }
+          }
           Stop-Process -Id $appProcess.Id
           $paths = Join-Path $env:RUNNER_TEMP paths.xml
           $scan = Join-Path $env:RUNNER_TEMP candidates.xml
