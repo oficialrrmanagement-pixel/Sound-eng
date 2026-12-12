@@ -12,7 +12,7 @@ import sys
 import tempfile
 import urllib.request
 
-VERSION = 13
+VERSION = 14
 REPO = "oficialrrmanagement-pixel/Sound-eng"
 PREFIX = f"https://github.com/{REPO}/releases/download/"
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
