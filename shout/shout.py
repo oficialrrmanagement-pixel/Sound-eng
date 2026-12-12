@@ -1421,6 +1421,10 @@ class Shout:
 
 
 if __name__ == "__main__":
+    if "--check-update-tls" in sys.argv:
+        from updater import check_update_tls
+        check_update_tls()
+        sys.exit(0)
     if "--check-runtime" in sys.argv:
         sd.query_devices()
         sys.exit(0)
