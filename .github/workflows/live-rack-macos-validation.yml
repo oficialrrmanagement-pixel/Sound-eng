@@ -10,7 +10,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 10
     steps:
-      - name: Validate upgrade to 0.3.2 on macOS
+      - name: Validate upgrade to 0.3.3 on macOS
         shell: bash
         run: |
           set -euo pipefail
@@ -19,10 +19,10 @@ jobs:
           work="$RUNNER_TEMP/live-rack-validation"
           mkdir -p "$work"
           storage=https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.3.1_Apple_Silicon.zip" -o "$work/base.zip"
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.3.2_Apple_Silicon.zip" -o "$work/update.zip"
-          echo "df96951ea38ba2f6bef4e4123e7acf88ee2b74ea24f74396a59b06e029ac7acf  $work/base.zip" | shasum -a 256 -c
-          echo "3b74bd0d27c635367ddae556e3975e04ba965ad76d03075686cc1223c8d0ae5f  $work/update.zip" | shasum -a 256 -c
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.3.2_Apple_Silicon.zip" -o "$work/base.zip"
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.3.3_Apple_Silicon.zip" -o "$work/update.zip"
+          echo "3b74bd0d27c635367ddae556e3975e04ba965ad76d03075686cc1223c8d0ae5f  $work/base.zip" | shasum -a 256 -c
+          echo "54eab1dcc75ecc0874ca58b049ccb897e95094ef75e8d0a52aa148fe45214229  $work/update.zip" | shasum -a 256 -c
           /usr/bin/ditto -x -k "$work/base.zip" "$work/base"
           app="/Applications/Team Duck Live Rack.app"
           test ! -e "$app"
@@ -44,26 +44,26 @@ jobs:
           end = binary.index(b"\0", start)
           pathlib.Path(sys.argv[2]).write_bytes(binary[start:end])
           PY
-          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.3.2 3b74bd0d27c635367ddae556e3975e04ba965ad76d03075686cc1223c8d0ae5f 0 "$report"
+          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.3.3 54eab1dcc75ecc0874ca58b049ccb897e95094ef75e8d0a52aa148fe45214229 0 "$report"
           test "$(head -1 "$stage/result.txt")" = OK
-          printf '%s\n%s\n' 0.3.1 "$stage/launch.ok" > "$request"
+          printf '%s\n%s\n' 0.3.2 "$stage/launch.ok" > "$request"
           /usr/bin/open -n "$app"
           for i in {1..40}; do [[ -s "$stage/launch.ok" ]] && break; sleep 0.25; done
           if [[ ! -s "$stage/launch.ok" ]]; then pgrep -fl "Team Duck Live Rack" || true; fi
-          test "$(head -1 "$stage/launch.ok")" = 0.3.1
+          test "$(head -1 "$stage/launch.ok")" = 0.3.2
           old_pid=$(sed -n '2p' "$stage/launch.ok")
           [[ "$old_pid" =~ ^[0-9]+$ ]]
           rm "$stage/launch.ok"
           kill -TERM "$old_pid"
-          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.3.2 "" "$old_pid" "$report"
-          test "$(head -1 "$stage/launch.ok")" = 0.3.2
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.3.2
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.3.1
+          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.3.3 "" "$old_pid" "$report"
+          test "$(head -1 "$stage/launch.ok")" = 0.3.3
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.3.3
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.3.2
           /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
           new_pid=$(sed -n '2p' "$stage/launch.ok")
           sleep 2
           kill -0 "$new_pid"
-          echo "Installed 0.3.1, staged 0.3.2 and verified that the new app opened on macOS arm64."
+          echo "Installed 0.3.2, staged 0.3.3 and verified that the new app opened on macOS arm64."
       - name: Open two native Audio Unit editors and close one
         shell: bash
         run: |
@@ -72,3 +72,7 @@ jobs:
         shell: bash
         run: |
           /usr/bin/perl -e 'alarm shift; exec @ARGV' 60 '/Applications/Team Duck Live Rack.app/Contents/MacOS/Team Duck Live Rack' --td-test-recovery
+      - name: Live plugin changes and snapshot recall with stereo audio
+        shell: bash
+        run: |
+          /usr/bin/perl -e 'alarm shift; exec @ARGV' 60 '/Applications/Team Duck Live Rack.app/Contents/MacOS/Team Duck Live Rack' --td-test-live
