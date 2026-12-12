@@ -26,7 +26,7 @@ import sounddevice as sd
 from gnomes import MASCOTS
 from gpi import ADDRESS, SignalInput
 from rrcs import RrcsInput
-from updater import VERSION, install_update, prepare_update
+from updater import DISPLAY_VERSION as VERSION, VERSION as BUILD, install_update, prepare_update
 from pywhispercpp.model import Model
 from scipy.signal import resample_poly
 
@@ -151,6 +151,10 @@ class Shout:
         ttk.Label(identity, text="SHOUT", style="Heading.TLabel",
                   font=("Helvetica", 25, "bold")).pack(anchor="w")
         ttk.Label(identity, text=f"VERSÃO {VERSION}", style="Muted.TLabel").pack(anchor="w")
+        self.checking = self.manual_check = self.install_on_exit = False
+        self.update_button = ttk.Button(top, text="↻ Atualizar", style="Accent.TButton",
+                                        command=lambda: self.check_update(True))
+        self.update_button.pack(side="left", padx=(0, 10))
         self.refresh_button = ttk.Button(top, text="Atualizar entradas", command=self.refresh)
         self.refresh_button.pack(side="left")
         self.start_button = ttk.Button(top, text="Iniciar", style="Accent.TButton", command=self.toggle)
@@ -1080,19 +1084,35 @@ class Shout:
         self.append_chat(time.time(), label, color.get(), message)
         self.pending.append((label, color.get(), message))
 
-    def check_update(self):
-        if self.prepared_update is not None:
+    def check_update(self, manual=False):
+        if self.prepared_update:
+            if manual:
+                self.ask_update()
             return
-        if self.stop_event is not None:
-            self.root.after(60_000, self.check_update)
+        if self.checking:
+            self.manual_check |= manual
             return
+        if self.stop_event is not None and not manual:
+            self.root.after(60000, self.check_update)
+            return
+        self.checking = True
+        self.manual_check = manual
+        self.update_button.configure(text="↻ A verificar…")
         threading.Thread(target=self.download_update, daemon=True).start()
+
+    def ask_update(self):
+        version = self.prepared_update[3]
+        self.install_on_exit = messagebox.askyesno("Atualizar SHOUT",
+            f"Versão instalada — {VERSION} (revisão {BUILD})\nRevisão disponível — {version}\n\nInstalar ao fechar o SHOUT? Escolhe Não para manter a versão {VERSION}.",
+            default="no", parent=self.root)
+        self.root.title(f"Team Duck SHOUT {VERSION}" + (f" · Instalar {version} ao sair" if self.install_on_exit else ""))
+        self.update_button.configure(text=f"↻ {version} ao sair" if self.install_on_exit else f"↻ Atualizar · {version}")
 
     def download_update(self):
         try:
             self.events.put(("update", prepare_update(), ""))
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            self.events.put(("update", None, str(error)))
+        except Exception as error:
+            self.events.put(("update", None, str(error) or type(error).__name__))
 
     def tick(self):
         self.poll_gpi()
@@ -1111,13 +1131,20 @@ class Shout:
                     self.pending.append((label, color.get(), sentence))
             elif kind == "update":
                 self.prepared_update, error = payload
+                self.checking = False
                 if self.prepared_update:
-                    version = self.prepared_update[3]
-                    self.root.title(f"Team Duck SHOUT {VERSION} · versão {version} pronta ao sair")
+                    self.update_button.configure(text=f"↻ Atualizar · {self.prepared_update[3]}")
+                    if self.manual_check:
+                        self.ask_update()
                 else:
-                    if error:
-                        print(f"Atualização SHOUT: {error}", file=sys.stderr)
-                    self.root.after(6 * 60 * 60 * 1000, self.check_update)
+                    self.update_button.configure(text="↻ Atualizar")
+                    if self.manual_check:
+                        if error:
+                            messagebox.showerror("Não foi possível atualizar", error, parent=self.root)
+                        else:
+                            messagebox.showinfo("SHOUT", f"Versão {VERSION} · Revisão {BUILD}\nO SHOUT está atualizado.", parent=self.root)
+                    else:
+                        self.root.after(6 * 60 * 60 * 1000, self.check_update)
             elif kind == "rrcs":
                 self.rrcs_connected, detail = payload
                 self.rrcs_busy = False
@@ -1407,7 +1434,7 @@ if __name__ == "__main__":
                 app.rrcs.stop()
             except Exception:
                 pass
-    if app.prepared_update:
+    if app.prepared_update and app.install_on_exit:
         try:
             install_update(app.prepared_update)
         except OSError as error:
