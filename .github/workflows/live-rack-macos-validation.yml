@@ -10,7 +10,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 10
     steps:
-      - name: Validate upgrade to 0.3.3 on macOS
+      - name: Validate upgrade to 0.3.4 on macOS
         shell: bash
         run: |
           set -euo pipefail
@@ -19,10 +19,10 @@ jobs:
           work="$RUNNER_TEMP/live-rack-validation"
           mkdir -p "$work"
           storage=https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.3.2_Apple_Silicon.zip" -o "$work/base.zip"
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.3.3_Apple_Silicon.zip" -o "$work/update.zip"
-          echo "3b74bd0d27c635367ddae556e3975e04ba965ad76d03075686cc1223c8d0ae5f  $work/base.zip" | shasum -a 256 -c
-          echo "54eab1dcc75ecc0874ca58b049ccb897e95094ef75e8d0a52aa148fe45214229  $work/update.zip" | shasum -a 256 -c
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.3.3_Apple_Silicon.zip" -o "$work/base.zip"
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.3.4_Universal.zip" -o "$work/update.zip"
+          echo "54eab1dcc75ecc0874ca58b049ccb897e95094ef75e8d0a52aa148fe45214229  $work/base.zip" | shasum -a 256 -c
+          echo "628074b3400a92ecaa2b5c9af0b4b8482339fd7106d98248c8ea18671776bf76  $work/update.zip" | shasum -a 256 -c
           /usr/bin/ditto -x -k "$work/base.zip" "$work/base"
           app="/Applications/Team Duck Live Rack.app"
           test ! -e "$app"
@@ -44,26 +44,26 @@ jobs:
           end = binary.index(b"\0", start)
           pathlib.Path(sys.argv[2]).write_bytes(binary[start:end])
           PY
-          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.3.3 54eab1dcc75ecc0874ca58b049ccb897e95094ef75e8d0a52aa148fe45214229 0 "$report"
+          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.3.4 628074b3400a92ecaa2b5c9af0b4b8482339fd7106d98248c8ea18671776bf76 0 "$report"
           test "$(head -1 "$stage/result.txt")" = OK
-          printf '%s\n%s\n' 0.3.2 "$stage/launch.ok" > "$request"
+          printf '%s\n%s\n' 0.3.3 "$stage/launch.ok" > "$request"
           /usr/bin/open -n "$app"
           for i in {1..40}; do [[ -s "$stage/launch.ok" ]] && break; sleep 0.25; done
           if [[ ! -s "$stage/launch.ok" ]]; then pgrep -fl "Team Duck Live Rack" || true; fi
-          test "$(head -1 "$stage/launch.ok")" = 0.3.2
+          test "$(head -1 "$stage/launch.ok")" = 0.3.3
           old_pid=$(sed -n '2p' "$stage/launch.ok")
           [[ "$old_pid" =~ ^[0-9]+$ ]]
           rm "$stage/launch.ok"
           kill -TERM "$old_pid"
-          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.3.3 "" "$old_pid" "$report"
-          test "$(head -1 "$stage/launch.ok")" = 0.3.3
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.3.3
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.3.2
+          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.3.4 "" "$old_pid" "$report"
+          test "$(head -1 "$stage/launch.ok")" = 0.3.4
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.3.4
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.3.3
           /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
           new_pid=$(sed -n '2p' "$stage/launch.ok")
           sleep 2
           kill -0 "$new_pid"
-          echo "Installed 0.3.2, staged 0.3.3 and verified that the new app opened on macOS arm64."
+          echo "Installed 0.3.3, staged 0.3.4 and verified that the new app opened on macOS arm64."
       - name: Open two native Audio Unit editors and close one
         shell: bash
         run: |
@@ -76,3 +76,50 @@ jobs:
         shell: bash
         run: |
           /usr/bin/perl -e 'alarm shift; exec @ARGV' 60 '/Applications/Team Duck Live Rack.app/Contents/MacOS/Team Duck Live Rack' --td-test-live
+      - name: Build universal macOS installer
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/live-rack-validation"
+          app="/Applications/Team Duck Live Rack.app"
+          exe="$app/Contents/MacOS/Team Duck Live Rack"
+          lipo -verify_arch x86_64 arm64 "$exe"
+          codesign --verify --strict --all-architectures "$app"
+          mkdir "$work/pkgroot"
+          ditto -x -k "$work/update.zip" "$work/pkgroot"
+          pkgbuild --analyze --root "$work/pkgroot" "$work/components.plist"
+          /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$work/components.plist"
+          pkgbuild --root "$work/pkgroot" --component-plist "$work/components.plist" --identifier pt.teamduck.liverack.pkg --version 0.3.4 --install-location /Applications Team_Duck_Live_Rack_0.3.4_Universal.pkg
+          shasum -a 256 *.pkg
+          kill -TERM "$(sed -n '2p' /Applications/.team-duck-atualizacao-ci/launch.ok)"
+          sleep 2
+          mv "$app" "$work/upgraded.app"
+          sudo installer -pkg "$PWD/Team_Duck_Live_Rack_0.3.4_Universal.pkg" -target /
+          cmp "$exe" "$work/upgraded.app/Contents/MacOS/Team Duck Live Rack"
+          codesign --verify --deep --strict --all-architectures "$app"
+          "$exe" --td-test-live
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveRack-Universal
+          path: Team_Duck_Live_Rack_0.3.4_Universal.pkg
+          compression-level: 0
+          retention-days: 7
+  intel:
+    needs: upgrade
+    runs-on: macos-15-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LiveRack-Universal
+      - name: Install and test on Intel
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          sw_vers
+          sudo installer -pkg "$PWD/Team_Duck_Live_Rack_0.3.4_Universal.pkg" -target /
+          app="/Applications/Team Duck Live Rack.app"
+          codesign --verify --deep --strict --all-architectures "$app"
+          exe="$app/Contents/MacOS/Team Duck Live Rack"
+          "$exe" --td-test-live
+          "$exe" --td-test-editor-windows
+          "$exe" --td-test-recovery
