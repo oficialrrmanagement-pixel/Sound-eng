@@ -4,7 +4,7 @@ on:
     branches: [shout-macos]
     paths: ['shout/**', '.github/workflows/shout-macos.yml']
 concurrency:
-  group: team-duck-shout-installers
+  group: team-duck-shout-installers-${{ github.ref_name }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
         include:
           - runner: macos-26
             chip: Apple-Silicon
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             chip: Intel
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -66,10 +66,12 @@ jobs:
           pyinstaller --noconfirm --windowed --onedir --icon TeamDuck.icns --name "Team Duck SHOUT" --osx-bundle-identifier pt.rosas.shout --collect-all pywhispercpp --collect-all _sounddevice_data shout/shout.py
           /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string "A SHOUT usa a entrada de áudio para transcrever as comunicações."' "dist/Team Duck SHOUT.app/Contents/Info.plist"
           plist="dist/Team Duck SHOUT.app/Contents/Info.plist"
+          display=$(python -c 'import runpy; print(runpy.run_path("shout/updater.py").get("DISPLAY_VERSION",0))')
           for key in CFBundleVersion CFBundleShortVersionString; do
             /usr/libexec/PlistBuddy -c "Set :$key $SHOUT_VERSION" "$plist" ||
               /usr/libexec/PlistBuddy -c "Add :$key string $SHOUT_VERSION" "$plist"
           done
+          if [ "$display" != 0 ]; then /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $display" "$plist"; fi
           codesign --force --sign - "dist/Team Duck SHOUT.app"
           codesign --verify --deep --strict "dist/Team Duck SHOUT.app"
           "dist/Team Duck SHOUT.app/Contents/MacOS/Team Duck SHOUT" --check-runtime
@@ -114,5 +116,53 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Version $version is already published."
           else
-            gh release create "$tag" "$intel" "$apple" --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT $version" --notes "Instaladores SHOUT para Apple Silicon e Intel."
+            gh release create "$tag" "$intel" "$apple" --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT · revisão $version" --notes "Atualização para Apple Silicon e Intel. O número da revisão é interno."
           fi
+
+  verify15:
+    needs: publish
+    if: github.event.head_commit.message == 'Publish SHOUT 13 internal revision 15'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            chip: Apple-Silicon
+          - os: macos-26-intel
+            chip: Intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: shout-v13
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Apply update over original version 13 PKG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHIP: ${{ matrix.chip }}
+        run: |
+          set -eu
+          base="Team-Duck-SHOUT-13-$CHIP"
+          gh release download shout-pkg-v13 -p "$base.pkg"
+          installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
+          gh api repos/$GITHUB_REPOSITORY/releases/tags/shout-v15 > release.json
+          python - <<'PY'
+          import sys, runpy, plistlib, subprocess, pathlib, json
+          p=pathlib.Path.home()/'Applications/Team Duck SHOUT.app'
+          exe=p/'Contents/MacOS/Team Duck SHOUT'
+          m=runpy.run_path('shout/updater.py')
+          assert m['VERSION']==13
+          sys.executable=str(exe)
+          sys.frozen=True
+          feed=pathlib.Path('feed.json').absolute()
+          feed.write_text(json.dumps([json.load(open('release.json'))]))
+          m['available_release'].__globals__['API']=feed.as_uri()
+          update=m['prepare_update']()
+          assert update[3]==15
+          m['install_update'](update)
+          assert plistlib.load(open(p/'Contents/Info.plist','rb'))['CFBundleVersion']=='15'
+          assert plistlib.load(open(p/'Contents/Info.plist','rb'))['CFBundleShortVersionString']=='13'
+          subprocess.run([exe,'--check-runtime'],check=True)
+          PY
