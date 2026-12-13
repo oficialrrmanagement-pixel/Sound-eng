@@ -166,6 +166,8 @@ class Shout:
         ttk.Button(patch_bar, text="Guardar patch", command=self.save_patch).pack(side="left")
         ttk.Button(top, text="Matriz", command=self.open_matrix).pack(side="left", padx=(5, 0))
         ttk.Button(top, text="GPI / Sinais", command=self.open_gpi).pack(side="left", padx=(5, 0))
+        ttk.Button(patch_bar, text="Guardar preset", command=self.save_preset).pack(side="left", padx=(8, 0))
+        ttk.Button(patch_bar, text="Carregar preset", command=self.load_preset).pack(side="left")
         ttk.Label(patch_bar, textvariable=self.channel_count, style="Muted.TLabel").pack(side="left", padx=14)
         self.status = tk.StringVar()
         session_bar = ttk.Frame(root, padding=(12, 0, 12, 8))
@@ -233,7 +235,8 @@ class Shout:
         self.update_vocab_terms()
         self.refresh()
         self.restore_session()
-        self.session_baseline = self.session_json()
+        self.restore_settings()
+        self.session_baseline = tuple(self.history)
         self.root.protocol("WM_DELETE_WINDOW", self.request_exit)
         if sys.platform == "darwin":
             self.root.createcommand("::tk::mac::Quit", self.request_exit)
@@ -338,8 +341,7 @@ class Shout:
             self.configure_channels(default)
         for selector in self.channel_selectors:
             selector.configure(values=list(self.input_options))
-            if selector.get() not in self.input_options:
-                selector.set("")
+            selector.set(self.resolve_input(selector.get()))
         self.update_active_channels()
         self.status.set("Escolhe as entradas e carrega em Iniciar." if self.input_options
                         else "Nenhuma entrada de áudio disponível.")
@@ -1199,6 +1201,96 @@ class Shout:
                             else "Signal.Horizontal.TProgressbar")
             label.configure(text="CLIP" if clipping else f"{db:.0f} dBFS" if peak else "—")
 
+    def settings_data(self):
+        return {"patch": self.patch_data(), "animations": self.animations.get(),
+                "locked": self.routing_locked.get()}
+
+    @staticmethod
+    def write_json(path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False,
+                                             dir=path.parent) as output:
+                temporary = Path(output.name)
+                json.dump(data, output, ensure_ascii=False, indent=2)
+            temporary.replace(path)
+        finally:
+            if temporary is not None and temporary.exists():
+                temporary.unlink(missing_ok=True)
+
+    def save_settings(self):
+        data = self.settings_data()
+        signature = json.dumps(data, ensure_ascii=False, sort_keys=True)
+        if signature != self.saved_settings:
+            self.write_json(self.settings_path, data)
+            self.saved_settings = signature
+
+    def autosave(self):
+        try:
+            self.save_settings()
+        except OSError as error:
+            self.status.set(f"Erro ao guardar definições: {error}")
+        self.root.after(2000, self.autosave)
+
+    def restore_settings(self):
+        self.settings_path = self.session_file.with_name("settings.json")
+        self.saved_settings = None
+        if self.settings_path.exists():
+            try:
+                self.apply_settings(json.loads(self.settings_path.read_text(encoding="utf-8")))
+            except (OSError, ValueError, TypeError) as error:
+                self.status.set(f"Erro ao recuperar definições: {error}")
+        self.root.after(2000, self.autosave)
+
+    def apply_settings(self, data, keep_inputs=False):
+        if not isinstance(data, dict):
+            raise ValueError("Preset inválido.")
+        patch = data.get("patch")
+        if not isinstance(patch, dict) or patch.get("version") != 1:
+            raise ValueError("Formato de preset desconhecido.")
+        rows = patch.get("channels")
+        if not isinstance(rows, list) or len(rows) != len(self.channels) or not all(isinstance(row, dict) for row in rows):
+            raise ValueError("Preset com canais inválidos.")
+        if keep_inputs:
+            current = self.patch_data()
+            patch = dict(patch, source_labels=current["source_labels"],
+                         channels=[dict(row, input=old["input"], active=old["active"])
+                                   for row, old in zip(rows, current["channels"])])
+        self.apply_patch(patch)
+        self.animations.set(data.get("animations") is not False)
+        if not keep_inputs and self.routing_locked.get() != (data.get("locked") is True):
+            self.routing_locked.set(data.get("locked") is True)
+            self.apply_routing_lock()
+
+    def save_preset(self):
+        target = filedialog.asksaveasfilename(title="Guardar preset", defaultextension=".json",
+            initialfile="SHOUT_Preset.json", filetypes=[("Preset SHOUT", "*.json")])
+        if target:
+            try:
+                self.write_json(Path(target), self.settings_data())
+                self.status.set(f"Preset guardado · {Path(target).stem}")
+            except OSError as error:
+                messagebox.showerror("Erro ao guardar preset", str(error))
+
+    def load_preset(self):
+        target = filedialog.askopenfilename(title="Carregar preset", filetypes=[("Preset SHOUT", "*.json")])
+        if not target:
+            return
+        keep = self.routing_locked.get()
+        if not keep:
+            keep = messagebox.askyesnocancel("Carregar preset",
+                "Manter as entradas e canais ativos atuais?\n\nSim — manter o patch atual.\nNão — usar as ligações do preset.",
+                parent=self.root)
+            if keep is None:
+                return
+        try:
+            data = json.loads(Path(target).read_text(encoding="utf-8"))
+            self.apply_settings(data, keep)
+            self.status.set(f"Preset · {Path(target).stem} · " + ("Patch atual mantido" if keep else self.status.get()))
+        except (OSError, ValueError, TypeError) as error:
+            messagebox.showerror("Erro ao carregar preset", str(error))
+
     def patch_data(self):
         return {
             "version": 1,
@@ -1233,10 +1325,35 @@ class Shout:
             return
         try:
             patch = json.loads(Path(target).read_text(encoding="utf-8"))
-            self.apply_patch(patch)
+            if not isinstance(patch, dict) or patch.get("version") != 1 or not isinstance(patch.get("channels"), list):
+                raise ValueError("Patch inválido.")
+            only = messagebox.askyesnocancel("Abrir patch", "Alterar apenas as ligações e os canais ativos?\n\nSim — manter definições.\nNão — abrir o patch completo.", parent=self.root)
+            if only is None:
+                return
+            if only:
+                rows = patch["channels"]
+                if not all(isinstance(row, dict) and isinstance(row.get("input", ""), str) for row in rows):
+                    raise ValueError("Ligações inválidas.")
+                for i, row in enumerate(rows[:len(self.channels)]):
+                    source = self.resolve_input(row.get("input", ""))
+                    self.channel_selectors[i].set(source)
+                    self.channels[i][0].set(bool(source) and row.get("active") is True)
+                self.matrix_undo = None
+                self.update_active_channels()
+                self.status.set("Ligações do patch aplicadas.")
+            else:
+                self.apply_patch(patch)
         except (OSError, ValueError) as error:
             messagebox.showerror("Erro ao abrir patch", str(error))
             return
+    def resolve_input(self, source):
+        if not source or source in self.input_options:
+            return source
+        def signature(key):
+            return re.sub(r" \[\d+\] · Entrada ", " · Entrada ", key)
+        matches = [key for key in self.input_options if signature(key) == signature(source)]
+        return matches[0] if len(matches) == 1 else source
+
     def apply_patch(self, patch):
         if not isinstance(patch, dict) or patch.get("version") != 1:
             raise ValueError("Formato de patch desconhecido.")
@@ -1276,12 +1393,8 @@ class Shout:
             source = row.get("input", "")
             if not isinstance(source, str):
                 source = ""
-            if source and source not in self.input_options:
-                signature = re.sub(r" \[\d+\] · Entrada ", " · Entrada ", source)
-                alternatives = [key for key in self.input_options
-                                if re.sub(r" \[\d+\] · Entrada ", " · Entrada ", key) == signature]
-                source = alternatives[0] if len(alternatives) == 1 else ""
-                missing += not bool(source)
+            source = self.resolve_input(source)
+            missing += bool(source) and source not in self.input_options
             self.channel_selectors[i].set(source)
             enabled.set(row.get("active") is True and bool(source))
             name.set(str(row.get("name", f"Canal {i+1}")))
@@ -1335,7 +1448,7 @@ class Shout:
         if self.close_dialog is not None:
             self.close_dialog.lift()
             return
-        if self.stop_event is None and self.session_json() == self.session_baseline:
+        if self.stop_event is None and tuple(self.history) == self.session_baseline:
             self.begin_exit("discard")
             return
         dialog = tk.Toplevel(self.root)
@@ -1348,10 +1461,10 @@ class Shout:
         dialog.bind("<Escape>", lambda _: dialog.destroy())
         frame = ttk.Frame(dialog, padding=18, style="Panel.TFrame")
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="Guardar a sessão antes de sair?", style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(frame, text="O patch e o chat guardados são recuperados ao reabrir a SHOUT.",
+        ttk.Label(frame, text="Guardar o chat antes de sair?", style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(frame, text="As definições e o patch são guardados automaticamente.",
                   wraplength=430).pack(anchor="w", pady=(8, 15))
-        for label, choice in (("Cancelar", None), ("Sair sem guardar", "discard"), ("Guardar e sair", "save")):
+        for label, choice in (("Cancelar", None), ("Sair sem guardar o chat", "discard"), ("Guardar e sair", "save")):
             ttk.Button(frame, text=label, style="Accent.TButton" if choice == "save" else "TButton",
                        command=lambda selected=choice: self.confirm_exit(dialog, selected)).pack(side="right", padx=(6, 0))
 
@@ -1370,6 +1483,12 @@ class Shout:
             self.status.set("A terminar a captação antes de fechar…")
 
     def finish_exit(self):
+        try:
+            self.save_settings()
+        except OSError as error:
+            self.exit_choice = None
+            messagebox.showerror("Erro ao guardar definições", str(error), parent=self.root)
+            return
         if self.exit_choice == "save":
             temporary = None
             try:
