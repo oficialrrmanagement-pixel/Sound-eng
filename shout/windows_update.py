@@ -9,7 +9,7 @@ import tempfile
 from updater import API, PREFIX, open_secure
 
 DISPLAY_VERSION = "13 · Windows Beta"
-VERSION = 1
+VERSION = 2
 
 def prepare_update():
     if not getattr(sys, 'frozen', False):
