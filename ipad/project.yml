@@ -1,0 +1,27 @@
+name: TeamDuckSHOUT
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  TeamDuckSHOUT:
+    type: application
+    platform: iOS
+    sources: [SHOUT]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pt.teamduck.shout.ipad
+        PRODUCT_NAME: Team Duck SHOUT
+        TARGETED_DEVICE_FAMILY: 2
+        SWIFT_VERSION: 5.0
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Team Duck SHOUT
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: O SHOUT usa a entrada de áudio para transcrever os canais escolhidos.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: O SHOUT converte a fala em texto no iPad.
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 0.1.0
+schemes:
+  TeamDuckSHOUT:
+    build:
+      targets:
+        TeamDuckSHOUT: all
