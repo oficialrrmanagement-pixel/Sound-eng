@@ -1,0 +1,25 @@
+name: SHOUT iPad prototype
+on:
+  push:
+    branches: [shout-ipad]
+    paths: ['ipad/**', '.github/workflows/shout-ipad.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ipad
+      - name: Compile for iPadOS device
+        working-directory: ipad
+        run: xcodebuild -project TeamDuckSHOUT.xcodeproj -scheme TeamDuckSHOUT -destination 'generic/platform=iOS' -derivedData build CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHOUT-iPad-Xcode
+          path: |
+            ipad/TeamDuckSHOUT.xcodeproj
+            ipad/SHOUT
+            ipad/README.md
