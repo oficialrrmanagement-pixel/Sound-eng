@@ -1,0 +1,268 @@
+"""Read-only SHOUT display on a network chosen by the operator."""
+import base64
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import ipaddress
+import json
+import secrets
+import socket
+import threading
+import tkinter as tk
+from tkinter import ttk
+import psutil
+import segno
+
+NETWORKS = [ipaddress.ip_network(cidr) for cidr in
+            ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")]
+
+
+def interfaces():
+    result = {}
+    for name, entries in psutil.net_if_addrs().items():
+        for entry in entries:
+            if entry.family == socket.AF_INET and any(ipaddress.ip_address(entry.address) in net for net in NETWORKS):
+                result[f"{name} · {entry.address}"] = entry.address
+    return result
+
+
+class Viewer(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(4)
+
+    def do_GET(self):
+        server = self.server
+        if self.headers.get("Host") != server.host or not server.key:
+            return self.send_error(403)
+        if self.path == "/":
+            data = server.page
+            mime = "text/html"
+        elif self.path == "/state":
+            supplied = self.headers.get("X-Shout", "").encode()
+            if not secrets.compare_digest(supplied, server.key):
+                return self.send_error(403)
+            data, etag = server.snapshot
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.end_headers()
+                return
+            mime = "application/json"
+        else:
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        if self.path == "/state":
+            self.send_header("ETag", etag)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class Remote:
+    def __init__(self, mascots=()):
+        self.mascots = mascots
+        self.server = None
+        self.window = None
+        self.rows = deque(maxlen=200)
+        self.sequence = 0
+        self.epoch = 0
+        self.metadata = None
+        self.revision = 0
+
+    def add(self, clock, index, label, color, text, alert=False):
+        self.sequence += 1
+        self.rows.append([self.sequence, clock, index, label, color, text, alert])
+        self.metadata = None
+
+    def clear(self):
+        self.rows.clear()
+        self.epoch += 1
+        self.metadata = None
+        if self.server:
+            self.server.snapshot = (b'{}', '"0"')
+
+    def publish(self, channels, running):
+        if not self.server:
+            return
+        names = [[name.get(), color.get(), enabled.get()] for enabled, name, color in channels]
+        if self.metadata != (names, running):
+            self.metadata = (names, running)
+            self.revision += 1
+            self.server.snapshot = json.dumps(dict(channels=names, running=running,
+                epoch=self.epoch, rev=self.revision, rows=list(self.rows))).encode(), f'"{self.revision}"'
+
+    def start(self, ip):
+        server = ThreadingHTTPServer((ip, 0), Viewer)
+        artwork = [image for _, image in self.mascots if isinstance(image, str) and image.startswith("iVBOR")]
+        server.page = PAGE.replace("const ducks=[]", "const ducks=" + json.dumps(artwork)).encode()
+        server.host = f"{ip}:{server.server_port}"
+        server.key = secrets.token_urlsafe(24).encode()
+        server.snapshot = (b'{}', '"0"')
+        self.server = server
+        self.metadata = None
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .1}, daemon=True).start()
+        return "http://" + server.host + "/#" + server.key.decode()
+
+    def stop(self):
+        if self.server:
+            server, self.server = self.server, None
+            server.key = b""
+            server.snapshot = (b'{}', '"0"')
+            server.shutdown()
+            server.server_close()
+
+    def show(self, root):
+        if self.window and self.window.winfo_exists():
+            self.window.lift()
+            return
+        window = self.window = tk.Toplevel(root)
+        window.title("SHOUT Remote")
+        frame = ttk.Frame(window, padding=18)
+        frame.pack()
+        ttk.Label(frame, text="SHOUT Remote · iPad", style="Heading.TLabel").pack()
+        ttk.Label(frame, text="Escolhe a rede do iPad. Usa uma rede privada de confiança.\nQuem tiver o link pode ler as últimas 200 mensagens.").pack(pady=10)
+        options = interfaces()
+        selector = ttk.Combobox(frame, values=list(options), width=48, state="readonly")
+        selector.pack()
+        if options:
+            selector.current(0)
+        qr = ttk.Label(frame)
+        qr.pack(pady=8)
+        link = tk.StringVar()
+        ttk.Entry(frame, textvariable=link, width=58, state="readonly").pack()
+        status = ttk.Label(frame, wraplength=430)
+        status.pack(pady=8)
+
+        def display(url):
+            buffer = io.BytesIO()
+            segno.make_qr(url).save(buffer, kind="png", scale=6)
+            qr.image = tk.PhotoImage(data=base64.b64encode(buffer.getvalue()).decode())
+            qr.configure(image=qr.image)
+            link.set(url)
+            selector.configure(state="disabled")
+            action.configure(text="Desligar Remote")
+            status.configure(text="Lê o QR Code com a câmara do iPad. Podes fechar esta janela.")
+
+        def toggle():
+            if self.server:
+                self.stop()
+                qr.configure(image="")
+                link.set("")
+                selector.configure(state="readonly")
+                action.configure(text="Ativar Remote")
+                status.configure(text="Desligado. O próximo acesso terá um novo código.")
+            elif selector.get() in options:
+                try:
+                    display(self.start(options[selector.get()]))
+                except Exception as error:
+                    self.stop()
+                    status.configure(text=str(error))
+            else:
+                status.configure(text="Liga o computador à rede local e volta a abrir esta janela.")
+
+        action = ttk.Button(frame, text="Ativar Remote", command=toggle, style="Accent.TButton")
+        action.pack()
+        if self.server:
+            display("http://" + self.server.host + "/#" + self.server.key.decode())
+
+
+PAGE = r"""<!doctype html><html lang="pt-PT"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>SHOUT Remote</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#151614;color:#f6f2e9;font:17px -apple-system,system-ui,sans-serif;--size:26px}
+header{position:sticky;top:0;background:#22231f;border-bottom:1px solid #49483f;padding:14px 4vw;z-index:1}
+nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}strong{font-size:23px;margin-right:auto}small{color:#edcd92;display:block;font:bold 11px system-ui;letter-spacing:1px}
+button,input{color:inherit;background:#161714;border:1px solid #554f43;border-radius:8px;padding:11px;font-size:16px}
+input{width:100%;margin:8px 0}#status{font-size:15px;color:#99eca9;margin-top:8px}
+#filters{max-height:50vh;overflow:auto}#channels{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+button[aria-pressed=false]{opacity:.47;text-decoration:line-through}main{padding:0 4vw 50px}
+article{border-bottom:1px solid #363630;padding:17px 0;font-size:var(--size);overflow-wrap:anywhere}
+article b{display:block;font-size:17px;margin-bottom:6px}aside{background:#a52a32;font-weight:700;font-size:clamp(22px,4vw,48px);padding:16px;border-radius:10px;margin-top:12px;max-height:40vh;overflow:auto;animation:flash 1.2s ease infinite}
+@keyframes dance{to{transform:translateY(6px) rotate(8deg)}}@keyframes flash{50%{background:#652326}}@media(prefers-reduced-motion:reduce){aside{animation:none}}
+</style>
+<header><nav><strong><small>TEAM DUCK</small>SHOUT</strong><button id="options">Canais e alertas</button><button id="smaller">A−</button><button id="larger">A+</button><button id="full">Ecrã inteiro</button></nav>
+<div id="status">A ligar…</div>
+<div hidden id="filters"><div id="channels"></div><button id="all">Todos</button> <button id="none">Nenhum</button>
+<p><label>Alertas pessoais<input id="terms" placeholder="FOH, rosas, line check"></label>
+<label><input style="width:auto" type="checkbox" checked id="shared"> Receber também os alertas do computador</label></p></div>
+<aside hidden role="alert"></aside></header><main></main>
+<script>
+const ducks=[]
+const $=s=>document.querySelector(s), key=location.hash.slice(1), feed=$('main'), banner=$('aside')
+let state, last=0, size=26, timer, visible=new Set(Array.from({length:24},(_,i)=>i))
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()
+function matches(text){
+ const words=' '+norm(text)+' '
+ return $('#terms').value.split(/[,|]/).map(norm).some(t=>t&&words.includes(' '+t+' '))
+}
+function draw(){
+ const follow=window.scrollY+innerHeight>=document.documentElement.scrollHeight-100
+ feed.replaceChildren()
+ for(const [id,time,i,name,color,text,alarm] of state.rows){
+  if(i>=0&&!visible.has(i))continue
+  const row=document.createElement('article'),title=document.createElement('b')
+  title.style.color=color;title.textContent=time+'   ·   '+name
+  row.append(title,document.createTextNode(text));feed.append(row)
+  if(id>last&&(matches(text)||alarm&&$('#shared').checked)){
+   banner.textContent=name+' · '+text;if(ducks.length){
+    const pic=document.createElement('img')
+    pic.src='data:image/png;base64,'+ducks[id%ducks.length]
+    pic.style.cssText='float:right;width:84px;animation:dance .7s ease infinite alternate'
+    banner.prepend(pic)
+   }
+   banner.hidden=false;clearTimeout(timer)
+   timer=setTimeout(()=>banner.hidden=true,5000)
+  }
+ }
+ if(!feed.children.length)feed.textContent='A aguardar mensagens dos canais selecionados.'
+ last=state.rows.at(-1)?.[0]||last
+ if(follow&&!feed.hidden)window.scrollTo(0,document.documentElement.scrollHeight)
+}
+function filters(){
+ const box=$('#channels');box.replaceChildren()
+ state.channels.forEach(([name,color,on],i)=>{
+  let b=document.createElement('button');b.style.color=color
+  b.textContent=(i+1)+' · '+name+(on?' ●':'')
+  b.setAttribute('aria-pressed', visible.has(i))
+  b.onclick=()=>{visible.has(i)?visible.delete(i):visible.add(i);filters();draw()}
+  box.append(b)
+ })
+}
+$('#options').onclick=()=>$('#filters').hidden=!$('#filters').hidden
+$('#all').onclick=()=>{if(state){visible=new Set(state.channels.map((_,i)=>i));filters();draw()}}
+$('#none').onclick=()=>{visible.clear();if(state){filters();draw()}}
+for(const [id,delta] of [['#larger',3],['#smaller',-3]])$(id).onclick=()=>{size=Math.min(60,Math.max(17,size+delta));document.body.style.setProperty('--size',size+'px')}
+const page=document.documentElement
+if(!page.requestFullscreen&&!page.webkitRequestFullscreen)$('#full').hidden=true
+$('#full').onclick=()=>{if(document.fullscreenElement||document.webkitFullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else(page.requestFullscreen||page.webkitRequestFullscreen).call(page)}
+async function poll(){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3500)
+ try{
+  const res=await fetch('/state',{headers:{'X-Shout':key,'If-None-Match':state?'"'+state.rev+'"':'-'},cache:'no-store',signal:controller.signal})
+  if(res.status===304)return
+  if(!res.ok)throw Error()
+  const next=await res.json()
+  if(!next.channels)throw Error()
+  $('#status').textContent=next.running?'● Ligado · Captação ativa':'● Ligado · Captação parada'
+  $('#status').style.color='#99eca9'
+  if(!state||next.rev!==state.rev){
+   if(!state)last=next.rows.at(-1)?.[0]||0
+   if(state&&next.epoch!==state.epoch)banner.hidden=true
+   state=next;filters();draw()
+  }
+ }catch{
+  $('#status').style.color='#ffada2';$('#status').textContent='Sem ligação · A tentar novamente. Se o Remote reiniciou, lê o novo código.'
+  feed.replaceChildren();banner.hidden=true;state=null
+ }finally{clearTimeout(timeout);setTimeout(poll,650)}
+}
+poll()
+</script></html>"""
