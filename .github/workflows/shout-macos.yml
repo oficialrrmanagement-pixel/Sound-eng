@@ -16,7 +16,7 @@ jobs:
         include:
           - runner: macos-26
             chip: Apple-Silicon
-          - runner: macos-26-intel
+          - runner: macos-15-intel
             chip: Intel
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -106,7 +106,7 @@ jobs:
           pkgbuild --root payload --component-plist components.plist --install-location /Applications --identifier pt.rosas.shout.pkg --version "$SHOUT_VERSION" core.pkg
           productbuild --synthesize --package core.pkg dist.xml
           sed -i '' '/<installer-gui-script/a\
-              <title>Team Duck SHOUT 13</title><domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+              <title>Team Duck SHOUT 13.2</title><domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
           ' dist.xml
           productbuild --distribution dist.xml --package-path . "$base.pkg"
           installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
@@ -149,6 +149,6 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Version $version is already published."
           else
-            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT · revisão $version" --notes "Destaque: Presets com ou sem ligações, definições automáticas e arranque em Precisão · Medium."
+            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT 13.2 · revisão $version" --notes "Destaque: Presets com ou sem ligações, definições automáticas e arranque em Precisão · Medium."
           fi
 
