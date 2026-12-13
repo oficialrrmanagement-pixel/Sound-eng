@@ -1,7 +1,7 @@
 [Setup]
 AppId=pt.rosas.shout.win
 AppName=Team Duck SHOUT
-AppVersion=13.0.2
+AppVersion=13.0.3
 AppPublisher=Team Duck
 DefaultDirName={localappdata}\Programs\Team Duck SHOUT
 PrivilegesRequired=lowest
@@ -11,7 +11,7 @@ MinVersion=10.0
 WizardStyle=modern
 SetupIconFile=duck.ico
 UninstallDisplayIcon={app}\Team Duck SHOUT.exe
-OutputBaseFilename=Team-Duck-SHOUT-Windows-x64-2
+OutputBaseFilename=Team-Duck-SHOUT-Windows-x64-3
 Compression=lzma2/fast
 SolidCompression=yes
 CloseApplications=yes
