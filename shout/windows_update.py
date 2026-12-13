@@ -8,8 +8,8 @@ import sys
 import tempfile
 from updater import API, PREFIX, open_secure
 
-DISPLAY_VERSION = "13.2"
-VERSION = 4
+DISPLAY_VERSION = "13.3"
+VERSION = 5
 
 def prepare_update():
     if not getattr(sys, 'frozen', False):
