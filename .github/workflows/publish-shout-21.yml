@@ -1,0 +1,29 @@
+name: Publish SHOUT 13.3 macOS
+on:
+  push:
+    branches: [shout-macos]
+    paths: ['.github/workflows/publish-shout-21.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49145283607
+          pattern: Team-Duck-SHOUT-21-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          for chip in Intel Apple-Silicon; do
+            test -s "Team-Duck-SHOUT-21-$chip.pkg"
+            test -s "Team-Duck-SHOUT-21-$chip.dmg"
+          done
+          if ! gh release view shout-v21 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create shout-v21 Team-Duck-SHOUT-21-*.pkg Team-Duck-SHOUT-21-*.dmg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title 'Team Duck SHOUT 13.3' --notes 'Destaque: SHOUT Remote por rede local e link temporário pela Internet. QR Code, chat e alertas no iPad.'
+          fi
