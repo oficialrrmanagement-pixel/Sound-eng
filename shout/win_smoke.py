@@ -26,6 +26,23 @@ def run(Shout, matches, Model):
                 root.update_idletasks()
                 assert app.channels[0][1].get() == 'Técnico de Monitores'
                 assert app.history[-1][-1] == 'Confirma o XLR.'
+                preset = app.settings_data()
+                app.channel_selectors[0].set("USB [2] · Entrada 7")
+                app.channels[0][1].set("FOH")
+                app.apply_settings(preset, keep_inputs=True)
+                assert app.channel_selectors[0].get() == "USB [2] · Entrada 7"
+                assert app.channels[0][1].get() == "Técnico de Monitores"
+                app.apply_settings(preset)
+                assert app.channel_selectors[0].get() == preset["patch"]["channels"][0]["input"]
+                app.channels[0][1].set("Palco")
+                app.model_selector.set("Rápido · Small")
+                app.append_chat(200, 'FOH', '#ffcc66', 'Discard this')
+                app.begin_exit("discard")
+                root = tk.Tk()
+                app = Shout(root)
+                assert app.channels[0][1].get() == "Palco"
+                assert app.model_selector.get() == "Precisão · Medium"
+                assert app.history[-1][-1] == "Confirma o XLR."
                 app.begin_exit("discard")
                 print("GUI, 24 channels, keyword, save/restore OK", file=log, flush=True)
                 if len(sys.argv)>3:
