@@ -9,6 +9,16 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  remote:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install segno psutil playwright
+      - run: python -m playwright install webkit
+      - run: python shout/test_remote_webkit.py
   build:
     strategy:
       fail-fast: false
@@ -36,7 +46,7 @@ jobs:
           GGML_NATIVE: 'OFF'
           MACOSX_DEPLOYMENT_TARGET: '12.0'
         run: |
-          python -m pip install 'pyinstaller>=6.15,<7' 'numpy==1.26.4' 'scipy==1.13.1' certifi sounddevice pillow cmake ninja 'pywhispercpp==1.5.1'
+          python -m pip install segno psutil 'pyinstaller>=6.15,<7' 'numpy==1.26.4' 'scipy==1.13.1' certifi sounddevice pillow cmake ninja 'pywhispercpp==1.5.1'
           python -c 'import tkinter, numpy, scipy.signal, sounddevice; from pywhispercpp.model import Model'
       - name: Package the app
         run: |
@@ -106,7 +116,7 @@ jobs:
           pkgbuild --root payload --component-plist components.plist --install-location /Applications --identifier pt.rosas.shout.pkg --version "$SHOUT_VERSION" core.pkg
           productbuild --synthesize --package core.pkg dist.xml
           sed -i '' '/<installer-gui-script/a\
-              <title>Team Duck SHOUT 13.2</title><domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+              <title>Team Duck SHOUT 13.3</title><domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
           ' dist.xml
           productbuild --distribution dist.xml --package-path . "$base.pkg"
           installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
@@ -126,7 +136,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
   publish:
-    needs: build
+    needs: [build, remote]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -149,6 +159,6 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Version $version is already published."
           else
-            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT 13.2 · revisão $version" --notes "Destaque: Presets com ou sem ligações, definições automáticas e arranque em Precisão · Medium."
+            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT 13.3 · revisão $version" --notes "Destaque: SHOUT Remote para iPad com QR Code, chat, filtros e alertas locais."
           fi
 
