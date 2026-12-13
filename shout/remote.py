@@ -65,6 +65,63 @@ class Viewer(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class Online:
+    base = "https://team-duck-audio.vxk8qps786.chatgpt.site/shout-link"
+
+    def __init__(self):
+        import hashlib
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        self.token = secrets.token_hex(32)
+        room = hashlib.sha256(self.token.encode()).hexdigest()
+        key = AESGCM.generate_key(bit_length=256)
+        self.cipher = AESGCM(key)
+        self.endpoint = self.base + "/" + room
+        self.url = self.base + "#" + room + "." + base64.urlsafe_b64encode(key).decode().rstrip("=")
+        self.snapshot = (b'{}', '"0"')
+        self.done = threading.Event()
+        self.status = "A estabelecer ligação…"
+        threading.Thread(target=self.upload, daemon=True).start()
+
+    def send(self, body=None):
+        import urllib.request
+        import ssl
+        import certifi
+        req = urllib.request.Request(self.endpoint, data=body, method="DELETE" if body is None else "PUT",
+            headers={"X-Shout-Write": self.token, "Content-Type": "application/octet-stream"})
+        with urllib.request.urlopen(req, timeout=10, context=ssl.create_default_context(cafile=certifi.where())) as response:
+            if response.status != 204:
+                raise ValueError("Falhou a partilha")
+
+    def upload(self):
+        import time
+        sent = None
+        deadline = time.monotonic() + 8 * 3600
+        refresh = 0
+        while not self.done.wait(.8) and time.monotonic() < deadline:
+            data, revision = self.snapshot
+            if data == b'{}' or revision == sent and time.monotonic() < refresh:
+                continue
+            if len(data) > 130000:
+                payload = json.loads(data)
+                while len(data) > 130000 and payload["rows"]:
+                    payload["rows"].pop(0)
+                    data = json.dumps(payload).encode()
+            try:
+                nonce = secrets.token_bytes(12)
+                self.send(nonce + self.cipher.encrypt(nonce, data, None))
+                self.status = "Internet ativa · Partilha o link apenas com a equipa."
+                sent = revision
+                refresh = time.monotonic() + 18
+            except Exception:
+                self.status = "Sem ligação ao servidor. A tentar novamente…"
+                self.done.wait(3)
+        self.status = "Link expirado. Desliga e volta a ativar para criar outro."
+        try:
+            self.send()
+        except Exception:
+            pass
+
+
 class Remote:
     def __init__(self, mascots=()):
         self.mascots = mascots
@@ -111,6 +168,9 @@ class Remote:
         return "http://" + server.host + "/#" + server.key.decode()
 
     def stop(self):
+        if isinstance(self.server, Online):
+            self.server.done.set()
+            self.server = None
         if self.server:
             server, self.server = self.server, None
             server.key = b""
@@ -129,9 +189,10 @@ class Remote:
         ttk.Label(frame, text="SHOUT Remote · iPad", style="Heading.TLabel").pack()
         ttk.Label(frame, text="Escolhe a rede do iPad. Usa uma rede privada de confiança.\nQuem tiver o link pode ler as últimas 200 mensagens.").pack(pady=10)
         options = interfaces()
+        options["Internet · link cifrado (8 horas)"] = "online"
         selector = ttk.Combobox(frame, values=list(options), width=48, state="readonly")
         selector.pack()
-        if options:
+        if len(options) > 1:
             selector.current(0)
         qr = ttk.Label(frame)
         qr.pack(pady=8)
@@ -160,7 +221,12 @@ class Remote:
                 status.configure(text="Desligado. O próximo acesso terá um novo código.")
             elif selector.get() in options:
                 try:
-                    display(self.start(options[selector.get()]))
+                    if options[selector.get()] == "online":
+                        self.metadata = None
+                        self.server = Online()
+                        display(self.server.url)
+                    else:
+                        display(self.start(options[selector.get()]))
                 except Exception as error:
                     self.stop()
                     status.configure(text=str(error))
@@ -169,7 +235,22 @@ class Remote:
 
         action = ttk.Button(frame, text="Ativar Remote", command=toggle, style="Accent.TButton")
         action.pack()
-        if self.server:
+        def copy_link():
+            if link.get():
+                root.clipboard_clear()
+                root.clipboard_append(link.get())
+
+        ttk.Button(frame, text="Copiar link", command=copy_link).pack(pady=5)
+
+        def monitor():
+            if isinstance(self.server, Online):
+                status.configure(text=self.server.status)
+            window.after(1000, monitor)
+
+        monitor()
+        if isinstance(self.server, Online):
+            display(self.server.url)
+        elif self.server:
             display("http://" + self.server.host + "/#" + self.server.key.decode())
 
 
