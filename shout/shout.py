@@ -23,6 +23,7 @@ from tkinter import colorchooser, filedialog, messagebox, ttk
 import numpy as np
 import sounddevice as sd
 from gnomes import MASCOTS
+from remote import Remote
 from gpi import ADDRESS, SignalInput
 from rrcs import RrcsInput
 from updater import DISPLAY_VERSION as VERSION, VERSION as BUILD, install_update, prepare_update
@@ -99,6 +100,7 @@ class Shout:
         self.apply_theme()
         root.geometry("1330x800")
         self.events = queue.SimpleQueue()
+        self.remote = Remote(MASCOTS)
         self.history = []
         self.meters = []
         self.levels = {}
@@ -172,6 +174,7 @@ class Shout:
         self.status = tk.StringVar()
         session_bar = ttk.Frame(root, padding=(12, 0, 12, 8))
         session_bar.pack(fill="x")
+        ttk.Button(session_bar, text="Remote · iPad", command=lambda: self.remote.show(root), style="Accent.TButton").pack(side="left", padx=(0, 10))
         ttk.Label(session_bar, textvariable=self.status).pack(side="left", fill="x", expand=True)
         ttk.Label(session_bar, text="Motor de voz").pack(side="left", padx=(10, 5))
         self.model_selector = ttk.Combobox(session_bar, state="readonly", width=23,
@@ -833,11 +836,13 @@ class Shout:
         if not self.alert_terms:
             messagebox.showinfo("Team Duck SHOUT", "Escreve pelo menos uma palavra de alerta.")
             return
+        self.remote.add(dt.datetime.now().strftime("%H:%M:%S"), -1, "Teste de alerta", "#edcd92", self.alert_terms[0], True)
         self.pending.insert(0, ("Teste de alerta", "#edcd92", self.alert_terms[0]))
         self.alert_until = 0
 
-    def append_chat(self, timestamp, label, color, sentence):
+    def append_chat(self, timestamp, label, color, sentence, channel=-1, alarm=False):
         clock = dt.datetime.fromtimestamp(timestamp).strftime("%H:%M:%S")
+        self.remote.add(clock, channel, label, color, sentence, alarm)
         self.history.append((clock, label, sentence))
         self.render_chat(clock, label, color, sentence)
 
@@ -1081,7 +1086,7 @@ class Shout:
         idx, message, _ = rule
         _, name, color = self.channels[idx]
         label = f"{'Teste GPI' if test else 'GPI'} · {name.get().strip() or f'Canal {idx+1}'}"
-        self.append_chat(time.time(), label, color.get(), message)
+        self.append_chat(time.time(), label, color.get(), message, idx, True)
         self.pending.append((label, color.get(), message))
 
     def check_update(self, manual=False):
@@ -1126,8 +1131,9 @@ class Shout:
                 _, idx, timestamp, sentence = payload
                 _, name, color = self.channels[idx]
                 label = name.get().strip() or f"Canal {idx+1}"
-                self.append_chat(timestamp, label, color.get(), sentence)
-                if any(matches(sentence, term) for term in self.alert_terms):
+                alarm = any(matches(sentence, term) for term in self.alert_terms)
+                self.append_chat(timestamp, label, color.get(), sentence, idx, alarm)
+                if alarm:
                     self.pending.append((label, color.get(), sentence))
             elif kind == "update":
                 self.prepared_update, error = payload
@@ -1185,6 +1191,7 @@ class Shout:
             border = "#edcd92" if int(now * 4) % 2 else "#67553b"
             self.alert_panel.configure(highlightbackground=border, highlightcolor=border)
             self.animate_mascot(now - self.alert_started)
+        self.remote.publish(self.channels, self.stop_event is not None)
         self.root.after(70, self.tick)
 
     def update_meters(self, now):
@@ -1508,6 +1515,7 @@ class Shout:
 
     def clear(self):
         self.generation += 1
+        self.remote.clear()
         self.history.clear()
         self.pending.clear()
         self.alert_until = 0
@@ -1547,6 +1555,7 @@ if __name__ == "__main__":
     try:
         root.mainloop()
     finally:
+        app.remote.stop()
         if app.rrcs_connected and not app.rrcs_busy:
             try:
                 app.rrcs.stop()
