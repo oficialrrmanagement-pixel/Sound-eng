@@ -149,6 +149,6 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Version $version is already published."
           else
-            gh release create "$tag" "$intel" "$apple" release/*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT · revisão $version" --notes "Atualização para Apple Silicon e Intel. O número da revisão é interno."
+            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT · revisão $version" --notes "Destaque: Presets com ou sem ligações, definições automáticas e arranque em Precisão · Medium."
           fi
 
