@@ -16,7 +16,7 @@ import ssl
 import certifi
 
 DISPLAY_VERSION = 13
-VERSION = 17
+VERSION = 18
 REPO = "oficialrrmanagement-pixel/Sound-eng"
 PREFIX = f"https://github.com/{REPO}/releases/download/"
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
