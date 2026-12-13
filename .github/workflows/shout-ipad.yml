@@ -15,7 +15,7 @@ jobs:
         working-directory: ipad
       - name: Compile for iPadOS device
         working-directory: ipad
-        run: xcodebuild -project TeamDuckSHOUT.xcodeproj -scheme TeamDuckSHOUT -destination 'generic/platform=iOS' -derivedData build CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project TeamDuckSHOUT.xcodeproj -scheme TeamDuckSHOUT -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - uses: actions/upload-artifact@v4
         with:
           name: SHOUT-iPad-Xcode
