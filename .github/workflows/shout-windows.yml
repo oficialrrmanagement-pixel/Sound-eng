@@ -61,4 +61,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create shout-win-v2 Team-Duck-SHOUT-Windows-x64-2.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Team Duck SHOUT 13 · Windows x64 Beta 2' --notes 'Arranque com Precisão · Medium. Instalador de teste sem assinatura digital. Requer internet para obter o modelo de voz na primeira utilização. Testar antes de usar em concerto.'
+          gh release create shout-win-v3 Team-Duck-SHOUT-Windows-x64-3.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Team Duck SHOUT 13 · Windows x64 Beta 3' --notes 'Presets e definições automáticas. Arranque com Precisão · Medium. Instalador de teste sem assinatura digital. Requer internet para obter o modelo de voz na primeira utilização. Testar antes de usar em concerto.'
