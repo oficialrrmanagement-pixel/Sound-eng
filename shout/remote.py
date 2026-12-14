@@ -1,5 +1,8 @@
-"""Read-only SHOUT display on a network chosen by the operator."""
+"""SHOUT display on a network chosen by the operator."""
 import base64
+import queue
+import time
+import unicodedata
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -26,6 +29,36 @@ def interfaces():
     return result
 
 
+def clean_message(values):
+    if not isinstance(values, list) or len(values) != 3:
+        raise ValueError()
+    result = []
+    for value, limit in zip(values, (40, 40, 500)):
+        if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit:
+            raise ValueError()
+        value = " ".join(value.split())
+        if any(unicodedata.category(c) in ("Cc", "Cs") or 0x202a <= ord(c) <= 0x202e for c in value):
+            raise ValueError()
+        result.append(value)
+    return result
+
+
+class Inbox:
+    def __init__(self):
+        self.items = queue.Queue(40)
+        self.lock = threading.Lock()
+        self.times = deque(maxlen=12)
+
+    def put(self, values):
+        message = clean_message(values)
+        with self.lock:
+            now = time.monotonic()
+            if len(self.times) == 12 and now - self.times[0] < 2:
+                raise queue.Full
+            self.items.put_nowait(message)
+            self.times.append(now)
+
+
 class Viewer(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -33,6 +66,23 @@ class Viewer(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(4)
+
+    def do_POST(self):
+        server = self.server
+        if (self.path != "/message" or self.headers.get("Host") != server.host or not server.key
+                or not secrets.compare_digest(self.headers.get("X-Shout", "").encode(), server.key)):
+            return self.send_error(403)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 4096:
+                return self.send_error(413)
+            server.inbox.put(json.loads(self.rfile.read(length)))
+        except (ValueError, RecursionError):
+            return self.send_error(400)
+        except queue.Full:
+            return self.send_error(429)
+        self.send_response(202)
+        self.end_headers()
 
     def do_GET(self):
         server = self.server
@@ -71,6 +121,10 @@ class Online:
     def __init__(self):
         import hashlib
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        self.inbox = Inbox()
+        self.reply = secrets.token_hex(32)
+        self.cursor = 0
+        self.seen = deque(maxlen=256)
         self.token = secrets.token_hex(32)
         room = hashlib.sha256(self.token.encode()).hexdigest()
         key = AESGCM.generate_key(bit_length=256)
@@ -87,9 +141,23 @@ class Online:
         import ssl
         import certifi
         req = urllib.request.Request(self.endpoint, data=body, method="DELETE" if body is None else "PUT",
-            headers={"X-Shout-Write": self.token, "Content-Type": "application/octet-stream"})
+            headers={"X-Shout-Write": self.token, "X-Shout-Reply": self.reply, "X-Shout-After": str(self.cursor), "Content-Type": "application/octet-stream"})
         with urllib.request.urlopen(req, timeout=10, context=ssl.create_default_context(cafile=certifi.where())) as response:
-            if response.status != 204:
+            if response.status == 200 and body is not None:
+                for seq, encoded in json.loads(response.read(200000)):
+                    if seq <= self.cursor:
+                        continue
+                    self.cursor = seq
+                    try:
+                        blob = base64.b64decode(encoded)
+                        if blob[:12] in self.seen:
+                            continue
+                        plain = self.cipher.decrypt(blob[:12], blob[12:], b"shout-message")
+                        self.seen.append(blob[:12])
+                        self.inbox.put(json.loads(plain))
+                    except Exception:
+                        continue
+            elif response.status != 204:
                 raise ValueError("Falhou a partilha")
 
     def upload(self):
@@ -111,7 +179,7 @@ class Online:
                 self.send(nonce + self.cipher.encrypt(nonce, data, None))
                 self.status = "Internet ativa · Partilha o link apenas com a equipa."
                 sent = revision
-                refresh = time.monotonic() + 18
+                refresh = time.monotonic() + 2
             except Exception:
                 self.status = "Sem ligação ao servidor. A tentar novamente…"
                 self.done.wait(3)
@@ -124,6 +192,7 @@ class Online:
 
 class Remote:
     def __init__(self, mascots=()):
+        self.authors = []
         self.mascots = mascots
         self.server = None
         self.window = None
@@ -138,7 +207,19 @@ class Remote:
         self.rows.append([self.sequence, clock, index, label, color, text, alert])
         self.metadata = None
 
+    def receive(self):
+        if self.server:
+            for _ in range(12):
+                try:
+                    msg = self.server.inbox.items.get_nowait()
+                except queue.Empty:
+                    break
+                if msg[0] not in self.authors:
+                    self.authors = (self.authors + [msg[0]])[-24:]
+                yield msg
+
     def clear(self):
+        self.authors.clear()
         self.rows.clear()
         self.epoch += 1
         self.metadata = None
@@ -153,11 +234,12 @@ class Remote:
             self.metadata = (names, running)
             self.revision += 1
             self.server.snapshot = json.dumps(dict(channels=names, running=running,
-                epoch=self.epoch, rev=self.revision, rows=list(self.rows))).encode(), f'"{self.revision}"'
+                reply=getattr(self.server, "reply", True), epoch=self.epoch, rev=self.revision, rows=list(self.rows))).encode(), f'"{self.revision}"'
 
     def start(self, ip):
         server = ThreadingHTTPServer((ip, 0), Viewer)
         artwork = [image for _, image in self.mascots if isinstance(image, str) and image.startswith("iVBOR")]
+        server.inbox = Inbox()
         server.page = PAGE.replace("const ducks=[]", "const ducks=" + json.dumps(artwork)).encode()
         server.host = f"{ip}:{server.server_port}"
         server.key = secrets.token_urlsafe(24).encode()
@@ -186,8 +268,8 @@ class Remote:
         window.title("SHOUT Remote")
         frame = ttk.Frame(window, padding=18)
         frame.pack()
-        ttk.Label(frame, text="SHOUT Remote · iPad", style="Heading.TLabel").pack()
-        ttk.Label(frame, text="Escolhe a rede do iPad. Usa uma rede privada de confiança.\nQuem tiver o link pode ler as últimas 200 mensagens.").pack(pady=10)
+        ttk.Label(frame, text="SHOUT Remote · Tablet", style="Heading.TLabel").pack()
+        ttk.Label(frame, text="Escolhe a rede do tablet. Usa uma rede privada de confiança.\nQuem tiver o link pode ler as últimas 200 mensagens e escrever.").pack(pady=10)
         options = interfaces()
         options["Internet · link cifrado (8 horas)"] = "online"
         selector = ttk.Combobox(frame, values=list(options), width=48, state="readonly")
@@ -209,7 +291,7 @@ class Remote:
             link.set(url)
             selector.configure(state="disabled")
             action.configure(text="Desligar Remote")
-            status.configure(text="Lê o QR Code com a câmara do iPad. Podes fechar esta janela.")
+            status.configure(text="Lê o QR Code com a câmara do tablet. Podes fechar esta janela.")
 
         def toggle():
             if self.server:
@@ -269,18 +351,37 @@ button[aria-pressed=false]{opacity:.47;text-decoration:line-through}main{padding
 article{border-bottom:1px solid #363630;padding:17px 0;font-size:var(--size);overflow-wrap:anywhere}
 article b{display:block;font-size:17px;margin-bottom:6px}aside{background:#a52a32;font-weight:700;font-size:clamp(22px,4vw,48px);padding:16px;border-radius:10px;margin-top:12px;max-height:40vh;overflow:auto;animation:flash 1.2s ease infinite}
 @keyframes dance{to{transform:translateY(6px) rotate(8deg)}}@keyframes flash{50%{background:#652326}}@media(prefers-reduced-motion:reduce){aside{animation:none}}
+form{position:sticky;bottom:0;padding:8px 4vw max(8px,env(safe-area-inset-bottom));background:#22231f;border-top:1px solid #554f43}
+form div{display:flex;align-items:center;gap:8px}form input{min-width:0;margin:3px 0}form button{background:#493c29;color:#ffda99}output{color:#edcd92;font-size:14px}
 </style>
-<header><nav><strong><small>TEAM DUCK</small>SHOUT</strong><button id="options">Canais e alertas</button><button id="smaller">A−</button><button id="larger">A+</button><button id="full">Ecrã inteiro</button></nav>
+<header><nav><strong><small>TEAM DUCK</small>SHOUT</strong><button id="options">Canais e palavras-chave</button><button id="smaller">A−</button><button id="larger">A+</button><button id="full">Ecrã inteiro</button></nav>
 <div id="status">A ligar…</div>
 <div hidden id="filters"><div id="channels"></div><button id="all">Todos</button> <button id="none">Nenhum</button>
-<p><label>Alertas pessoais<input id="terms" placeholder="FOH, rosas, line check"></label>
+<p><label>Palavras-chave pessoais · separa por vírgulas<input id="terms" placeholder="FOH, rosas, line check" maxlength="1600"></label><output id="saved">Só neste navegador</output>
 <label><input style="width:auto" type="checkbox" checked id="shared"> Receber também os alertas do computador</label></p></div>
-<aside hidden role="alert"></aside></header><main></main>
+<aside hidden role="alert"></aside></header><main></main><form hidden><div>De <input required maxlength="40" id="author" aria-label="O teu nome" placeholder="O teu nome"> Para <input required maxlength="40" id="dest" aria-label="Destinatário" list="people" value="Base"><datalist id="people"></datalist></div>
+<div><input required maxlength="500" id="draft" aria-label="Mensagem" placeholder="Escreve uma mensagem"><button id="send">Enviar</button></div><output>Visível a todos</output></form>
 <script>
 const ducks=[]
 const $=s=>document.querySelector(s), key=location.hash.slice(1), feed=$('main'), banner=$('aside')
 let state, last=0, size=26, timer, visible=new Set(Array.from({length:24},(_,i)=>i))
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()
+const settings='teamduck.shout.alerts.v1'
+try{
+ const pref=JSON.parse(localStorage.getItem(settings))
+ if(pref){
+  $('#terms').value=pref.terms||''
+  $('#shared').checked=pref.shared!==false
+ }
+}catch{}
+function saveAlerts(){
+ try{
+  localStorage.setItem(settings,JSON.stringify({terms:$('#terms').value,shared:$('#shared').checked}))
+  $('#saved').textContent='Guardado neste navegador'
+ }catch{$('#saved').textContent='Apenas nesta página'}
+}
+$('#terms').oninput=saveAlerts
+$('#shared').onchange=saveAlerts
 function matches(text){
  const words=' '+norm(text)+' '
  return $('#terms').value.split(/[,|]/).map(norm).some(t=>t&&words.includes(' '+t+' '))
@@ -293,7 +394,7 @@ function draw(){
   const row=document.createElement('article'),title=document.createElement('b')
   title.style.color=color;title.textContent=time+'   ·   '+name
   row.append(title,document.createTextNode(text));feed.append(row)
-  if(id>last&&(matches(text)||alarm&&$('#shared').checked)){
+  if(id>last&&(matches(i===-1?name+' '+text:text)||alarm&&$('#shared').checked)){
    banner.textContent=name+' · '+text;if(ducks.length){
     const pic=document.createElement('img')
     pic.src='data:image/png;base64,'+ducks[id%ducks.length]
@@ -325,6 +426,33 @@ for(const [id,delta] of [['#larger',3],['#smaller',-3]])$(id).onclick=()=>{size=
 const page=document.documentElement
 if(!page.requestFullscreen&&!page.webkitRequestFullscreen)$('#full').hidden=true
 $('#full').onclick=()=>{if(document.fullscreenElement||document.webkitFullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else(page.requestFullscreen||page.webkitRequestFullscreen).call(page)}
+function compose(){
+ $('form').hidden=!state?.reply
+ if(!state?.reply)return
+ const people=new Set(['Todos','Base',...state.channels.map(c=>c[0])])
+ for(const row of state.rows){
+  const found=/^(?:Mac|Remote) · (.+) → /.exec(row[3])
+  if(found)people.add(found[1])
+ }
+ $('#people').replaceChildren(...Array.from(people,n=>new Option(n,n)))
+}
+$('form').onsubmit=async e=>{
+ e.preventDefault()
+ if(!state?.reply||$('#send').disabled)return
+ const values=['#author','#dest','#draft'].map(id=>$(id).value.trim())
+ if(values.some(v=>!v))return
+ const draft=$('#draft').value
+ const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),8000)
+ $('#send').disabled=true
+ $('output').textContent='A enviar…'
+ try{
+  const res=await fetch('/message',{method:'POST',headers:{'X-Shout':key,'Content-Type':'application/json'},body:JSON.stringify(values),signal:ctrl.signal})
+  if(!res.ok)throw Error()
+  if($('#draft').value===draft)$('#draft').value=''
+  $('output').textContent='Em fila · Confirma no chat · Visível a todos'
+ }catch{$('output').textContent='Envio por confirmar · Verifica o chat antes de repetir'}
+ finally{clearTimeout(timeout);$('#send').disabled=false}
+}
 async function poll(){
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3500)
  try{
@@ -338,12 +466,13 @@ async function poll(){
   if(!state||next.rev!==state.rev){
    if(!state)last=next.rows.at(-1)?.[0]||0
    if(state&&next.epoch!==state.epoch)banner.hidden=true
-   state=next;filters();draw()
+   state=next;compose();filters();draw()
   }
  }catch{
   $('#status').style.color='#ffada2';$('#status').textContent='Sem ligação · A tentar novamente. Se o Remote reiniciou, lê o novo código.'
-  feed.replaceChildren();banner.hidden=true;state=null
+  feed.replaceChildren();banner.hidden=true;state=null;compose()
  }finally{clearTimeout(timeout);setTimeout(poll,650)}
 }
 poll()
 </script></html>"""
+

@@ -36,9 +36,28 @@ with sync_playwright() as p:
  r.publish(channels,False)
  a.wait_for_timeout(1200)
  assert not a.locator('article').count() and not c.locator('article').count()
+ a.fill('#author','Palco')
+ a.fill('#draft','Mais voz no monitor')
+ a.press('#draft','Enter')
+ a.wait_for_function("document.querySelector('#draft').value==='' ",timeout=4500)
+ assert list(r.receive())==[['Palco','Base','Mais voz no monitor']]
+ r.add('13:05',-1,'Mac · Base → Todos','#edcd92','Recebido')
+ r.publish(channels,False)
+ for page in [a,c]:
+  page.wait_for_selector('article',timeout=4500)
+  assert 'Recebido' in page.inner_text('article')
+ a.reload()
+ a.wait_for_selector('#channels button',state='attached',timeout=4500)
+ assert a.input_value('#terms')=='rosas' and c.input_value('#terms')==''
+ r.add('13:06',-1,'Mac · Base → rosas','#edcd92','Verifica a DI')
+ r.publish(channels,False)
+ a.wait_for_selector('aside',timeout=4500)
+ c.wait_for_selector('article:nth-child(2)',timeout=4500)
+ assert not c.is_visible('aside')
  r.stop()
  c.wait_for_timeout(1500)
  assert 'Sem ligação' in c.inner_text('#status')
  assert url.split('#')[1]!=r.start('127.0.0.1').split('#')[1]
  r.stop()
  print("PASS")
+

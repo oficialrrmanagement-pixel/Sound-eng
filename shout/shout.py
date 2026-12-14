@@ -23,7 +23,7 @@ from tkinter import colorchooser, filedialog, messagebox, ttk
 import numpy as np
 import sounddevice as sd
 from gnomes import MASCOTS
-from remote import Remote
+from remote import Remote, clean_message
 from gpi import ADDRESS, SignalInput
 from rrcs import RrcsInput
 from updater import DISPLAY_VERSION as VERSION, install_update, prepare_update
@@ -174,7 +174,7 @@ class Shout:
         self.status = tk.StringVar()
         session_bar = ttk.Frame(root, padding=(12, 0, 12, 8))
         session_bar.pack(fill="x")
-        ttk.Button(session_bar, text="Remote · iPad", command=lambda: self.remote.show(root), style="Accent.TButton").pack(side="left", padx=(0, 10))
+        ttk.Button(session_bar, text="Remote · Tablet", command=lambda: self.remote.show(root), style="Accent.TButton").pack(side="left", padx=(0, 10))
         ttk.Label(session_bar, textvariable=self.status).pack(side="left", fill="x", expand=True)
         ttk.Label(session_bar, text="Motor de voz").pack(side="left", padx=(10, 5))
         self.model_selector = ttk.Combobox(session_bar, state="readonly", width=23,
@@ -207,6 +207,25 @@ class Shout:
         self.mascot = tk.Label(self.alert_panel, background="#302a21", borderwidth=0)
         self.load_mascots()
         center.bind("<Configure>", lambda event: self.resize_alert(event.width))
+        writer = ttk.Frame(center)
+        writer.pack(side="bottom", fill="x", pady=(8, 0))
+        writer.columnconfigure(1, weight=1)
+        writer.columnconfigure(3, weight=1)
+        self.author = tk.StringVar(value="Base")
+        self.recipient = tk.StringVar(value="Todos")
+        self.draft = tk.StringVar()
+        ttk.Label(writer, text="De").grid(row=0, column=0, padx=4)
+        ttk.Entry(writer, textvariable=self.author, width=9).grid(row=0, column=1, sticky="ew")
+        ttk.Label(writer, text="Para").grid(row=0, column=2, padx=6)
+        dest = ttk.Combobox(writer, textvariable=self.recipient, width=10)
+        dest.configure(postcommand=lambda: dest.configure(values=list(dict.fromkeys(
+            ["Todos", "Base"] + [n.get().strip() for _, n, _ in self.channels if n.get().strip()] + self.remote.authors))))
+        dest.grid(row=0, column=3, columnspan=2, sticky="ew")
+        entry = ttk.Entry(writer, textvariable=self.draft, width=15)
+        entry.grid(row=1, column=0, columnspan=4, sticky="ew", pady=5)
+        entry.bind("<Return>", self.send_text)
+        ttk.Button(writer, text="Enviar", command=self.send_text, style="Accent.TButton").grid(row=1, column=4, padx=(5,0))
+        ttk.Label(writer, text="Visível a todos · Enter para enviar", style="Muted.TLabel").grid(row=2, column=0, columnspan=5, sticky="w")
         chat_scroll = ttk.Scrollbar(center)
         chat_scroll.pack(side="right", fill="y")
         self.chat = tk.Text(center, bg="#181916", fg="#f2eee4", state="disabled", wrap="word",
@@ -840,6 +859,24 @@ class Shout:
         self.pending.insert(0, ("Teste de alerta", "#edcd92", self.alert_terms[0]))
         self.alert_until = 0
 
+    def send_text(self, event=None):
+        try:
+            values = clean_message([self.author.get() or "Base", self.recipient.get() or "Todos", self.draft.get()])
+        except ValueError:
+            self.status.set("Preenche nome e destino (40 caracteres) e mensagem (até 500).")
+            return
+        self.write_text(*values, local=True)
+        self.draft.set("")
+
+    def write_text(self, author, dest, text, local=False):
+        source, color = ("Mac", "#edcd92") if local else ("Remote", "#93edc2")
+        label = f"{source} · {author} → {dest}"
+        alarm = any(matches(text, term) for term in self.alert_terms)
+        directed = dest.casefold() != "todos" and dest.casefold() in {"base", self.author.get().strip().casefold()}
+        self.append_chat(time.time(), label, color, text, -1, alarm)
+        if alarm or (not local and directed):
+            self.pending.append((label, color, text))
+
     def append_chat(self, timestamp, label, color, sentence, channel=-1, alarm=False):
         clock = dt.datetime.fromtimestamp(timestamp).strftime("%H:%M:%S")
         self.remote.add(clock, channel, label, color, sentence, alarm)
@@ -1191,6 +1228,8 @@ class Shout:
             border = "#edcd92" if int(now * 4) % 2 else "#67553b"
             self.alert_panel.configure(highlightbackground=border, highlightcolor=border)
             self.animate_mascot(now - self.alert_started)
+        for message in self.remote.receive():
+            self.write_text(*message)
         self.remote.publish(self.channels, self.stop_event is not None)
         self.root.after(70, self.tick)
 
@@ -1422,7 +1461,7 @@ class Shout:
 
     def session_json(self):
         return json.dumps({
-            "patch": self.patch_data(), "chat": self.history,
+            "patch": self.patch_data(), "chat": self.history, "author": self.author.get(),
             "animations": self.animations.get(),
         }, ensure_ascii=False, sort_keys=True)
 
@@ -1437,6 +1476,8 @@ class Shout:
         except (OSError, ValueError):
             self.status.set("Não foi possível recuperar a última sessão guardada.")
             return
+        if isinstance(session.get("author"), str):
+            self.author.set(session["author"][:40])
         if type(session.get("animations")) is bool:
             self.animations.set(session["animations"])
         colors = {name.get().strip(): color.get() for _, name, color in self.channels}
@@ -1566,3 +1607,4 @@ if __name__ == "__main__":
             install_update(app.prepared_update)
         except OSError as error:
             print(f"Não foi possível instalar a atualização: {error}", file=sys.stderr)
+

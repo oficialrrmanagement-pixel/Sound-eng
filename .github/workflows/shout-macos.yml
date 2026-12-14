@@ -48,6 +48,22 @@ jobs:
         run: |
           python -m pip install segno psutil cryptography 'pyinstaller>=6.15,<7' 'numpy==1.26.4' 'scipy==1.13.1' certifi sounddevice pillow cmake ninja 'pywhispercpp==1.5.1'
           python -c 'import tkinter, numpy, scipy.signal, sounddevice; from pywhispercpp.model import Model'
+      - name: Test Mac chat with capture stopped
+        run: |
+          cd shout
+          python - <<'PY'
+          from shout import Shout, tk
+          root = tk.Tk()
+          app = Shout(root)
+          app.draft.set("Teste de linha")
+          app.send_text()
+          assert app.history[-1][1:] == ("Mac · Base → Todos", "Teste de linha")
+          assert not app.draft.get()
+          app.write_text("Palco", "Base", "Mais voz")
+          assert app.pending[-1][-1] == "Mais voz"
+          assert "Remote · Palco → Base" in app.chat.get("1.0", "end")
+          root.destroy()
+          PY
       - name: Package the app
         run: |
           python - <<'PY'
@@ -97,14 +113,14 @@ jobs:
           if command -v SetFile >/dev/null; then SetFile -a C image; fi
           hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
           hdiutil verify "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
-      - name: Replace existing build 21 in place
+      - name: Replace existing build 22 in place
         env:
           GH_TOKEN: ${{ github.token }}
           CHIP: ${{ matrix.chip }}
         run: |
           set -eu
-          base="Team-Duck-SHOUT-21-$CHIP"
-          gh release download shout-v21 -p "$base.pkg"
+          base="Team-Duck-SHOUT-1.0.2-$CHIP"
+          gh release download shout-v22 -p "$base.pkg"
           installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
           app="$HOME/Applications/Team Duck SHOUT.app"
           old=$(shasum "$app/Contents/MacOS/Team Duck SHOUT")
@@ -181,6 +197,7 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Version $version is already published."
           else
-            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT ${display}" --notes "Destaque: Nova numeração de versões no Mac e no site. SHOUT Remote para iPad com QR Code, chat, filtros, rede local e link por internet."
+            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT ${display}" --notes "Destaque: Chat escrito no Mac e no SHOUT Remote. Identifica quem escreve, envia para todos ou dirige o pedido à Base ou a outra pessoa no chat do grupo. Palavras-chave pessoais guardadas em cada navegador."
           fi
+
 
