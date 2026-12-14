@@ -97,14 +97,14 @@ jobs:
           if command -v SetFile >/dev/null; then SetFile -a C image; fi
           hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
           hdiutil verify "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
-      - name: Replace existing v13 in place
+      - name: Replace existing build 21 in place
         env:
           GH_TOKEN: ${{ github.token }}
           CHIP: ${{ matrix.chip }}
         run: |
           set -eu
-          base="Team-Duck-SHOUT-13-$CHIP"
-          gh release download shout-pkg-v13 -p "$base.pkg"
+          base="Team-Duck-SHOUT-21-$CHIP"
+          gh release download shout-v21 -p "$base.pkg"
           installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
           app="$HOME/Applications/Team Duck SHOUT.app"
           old=$(shasum "$app/Contents/MacOS/Team Duck SHOUT")
@@ -114,7 +114,21 @@ jobs:
           ditto "dist/Team Duck SHOUT.app" "payload/Team Duck SHOUT.app"
           pkgbuild --root payload --analyze components.plist
           /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' components.plist
-          pkgbuild --root payload --component-plist components.plist --install-location /Applications --identifier pt.rosas.shout.pkg --version "$SHOUT_VERSION" core.pkg
+          # The old marketing version 13.3 is higher than 1.0.2. Compare build numbers instead.
+          /usr/libexec/PlistBuddy -c 'Set :0:BundleIsVersionChecked false' components.plist
+          mkdir scripts-pkg
+          cat > scripts-pkg/preinstall <<'SCRIPT'
+          #!/bin/bash
+          current=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$2/Team Duck SHOUT.app/Contents/Info.plist" 2>/dev/null || true)
+          if [[ "$current" =~ ^[0-9]+$ ]] && (( current > BUILD_NUMBER )); then
+            echo "Já está instalada uma versão mais recente."
+            exit 1
+          fi
+          exit 0
+          SCRIPT
+          sed -i '' "s/BUILD_NUMBER/$SHOUT_VERSION/" scripts-pkg/preinstall
+          chmod 755 scripts-pkg/preinstall
+          pkgbuild --root payload --scripts scripts-pkg --component-plist components.plist --install-location /Applications --identifier pt.rosas.shout.pkg --version "$SHOUT_VERSION" core.pkg
           productbuild --synthesize --package core.pkg dist.xml
           sed -i '' '/<installer-gui-script/a\
               <title>Team Duck SHOUT '"$PUBLIC_VERSION"'</title><domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
@@ -122,6 +136,7 @@ jobs:
           productbuild --distribution dist.xml --package-path . "$base.pkg"
           installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
           app="$HOME/Applications/Team Duck SHOUT.app"
+          set -x
           codesign --verify --deep --strict "$app"
           "$app/Contents/MacOS/Team Duck SHOUT" --check-runtime
           test "$old" != "$(shasum "$app/Contents/MacOS/Team Duck SHOUT")"
@@ -163,7 +178,7 @@ jobs:
           intel="release/Team-Duck-SHOUT-$version-Intel.dmg"
           apple="release/Team-Duck-SHOUT-$version-Apple-Silicon.dmg"
           test -s "$intel" && test -s "$apple"
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Version $version is already published."
           else
             gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT ${display}" --notes "Destaque: Nova numeração de versões no Mac e no site. SHOUT Remote para iPad com QR Code, chat, filtros, rede local e link por internet."
