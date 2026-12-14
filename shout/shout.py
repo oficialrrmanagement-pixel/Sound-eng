@@ -26,7 +26,7 @@ from gnomes import MASCOTS
 from remote import Remote
 from gpi import ADDRESS, SignalInput
 from rrcs import RrcsInput
-from updater import DISPLAY_VERSION as VERSION, VERSION as BUILD, install_update, prepare_update
+from updater import DISPLAY_VERSION as VERSION, install_update, prepare_update
 from pywhispercpp.model import Model
 from scipy.signal import resample_poly
 
@@ -1108,7 +1108,7 @@ class Shout:
     def ask_update(self):
         version = self.prepared_update[3]
         self.install_on_exit = messagebox.askyesno("Atualizar SHOUT",
-            f"Versão instalada — {VERSION} (revisão {BUILD})\nRevisão disponível — {version}\n\nInstalar ao fechar o SHOUT? Escolhe Não para manter a versão {VERSION}.",
+            f"Versão instalada — {VERSION}\nVersão disponível — {version}\n\nInstalar ao fechar o SHOUT? Escolhe Não para manter a versão {VERSION}.",
             default="no", parent=self.root)
         self.root.title(f"Team Duck SHOUT {VERSION}" + (f" · Instalar {version} ao sair" if self.install_on_exit else ""))
         self.update_button.configure(text=f"↻ {version} ao sair" if self.install_on_exit else f"↻ Atualizar · {version}")
@@ -1148,7 +1148,7 @@ class Shout:
                         if error:
                             messagebox.showerror("Não foi possível atualizar", error, parent=self.root)
                         else:
-                            messagebox.showinfo("SHOUT", f"Versão {VERSION} · Revisão {BUILD}\nO SHOUT está atualizado.", parent=self.root)
+                            messagebox.showinfo("SHOUT", f"Versão {VERSION}\nO SHOUT está atualizado.", parent=self.root)
                     else:
                         self.root.after(6 * 60 * 60 * 1000, self.check_update)
             elif kind == "rrcs":

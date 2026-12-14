@@ -15,8 +15,8 @@ import urllib.error
 import ssl
 import certifi
 
-DISPLAY_VERSION = "13.3"
-VERSION = 21
+DISPLAY_VERSION = "1.0.2"
+VERSION = 22
 REPO = "oficialrrmanagement-pixel/Sound-eng"
 PREFIX = f"https://github.com/{REPO}/releases/download/"
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
@@ -109,7 +109,7 @@ def prepare_update():
                            check=True, capture_output=True, timeout=45)
         finally:
             subprocess.run(["/usr/bin/hdiutil", "detach", str(volume)], capture_output=True, timeout=30)
-        return stage, candidate, target, version
+        return stage, candidate, target, identity.get("CFBundleShortVersionString") or str(version)
     except Exception:
         stage.cleanup()
         raise

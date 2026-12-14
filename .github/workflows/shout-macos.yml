@@ -37,7 +37,7 @@ jobs:
           python-version: '3.12'
       - name: Read SHOUT version
         run: |
-          version=$(python -c 'import runpy; print(runpy.run_path("shout/updater.py")["VERSION"])')
+          version=$(awk '/^VERSION = / {print $3}' shout/updater.py)
           echo "SHOUT_VERSION=$version" >> "$GITHUB_ENV"
       - name: Install build dependencies
         env:
@@ -77,6 +77,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string "A SHOUT usa a entrada de áudio para transcrever as comunicações."' "dist/Team Duck SHOUT.app/Contents/Info.plist"
           plist="dist/Team Duck SHOUT.app/Contents/Info.plist"
           display=$(python -c 'import runpy; print(runpy.run_path("shout/updater.py").get("DISPLAY_VERSION",0))')
+          echo "PUBLIC_VERSION=$display" >> "$GITHUB_ENV"
           for key in CFBundleVersion CFBundleShortVersionString; do
             /usr/libexec/PlistBuddy -c "Set :$key $SHOUT_VERSION" "$plist" ||
               /usr/libexec/PlistBuddy -c "Add :$key string $SHOUT_VERSION" "$plist"
@@ -116,7 +117,7 @@ jobs:
           pkgbuild --root payload --component-plist components.plist --install-location /Applications --identifier pt.rosas.shout.pkg --version "$SHOUT_VERSION" core.pkg
           productbuild --synthesize --package core.pkg dist.xml
           sed -i '' '/<installer-gui-script/a\
-              <title>Team Duck SHOUT 13.3</title><domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+              <title>Team Duck SHOUT '"$PUBLIC_VERSION"'</title><domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
           ' dist.xml
           productbuild --distribution dist.xml --package-path . "$base.pkg"
           installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
@@ -126,6 +127,7 @@ jobs:
           test "$old" != "$(shasum "$app/Contents/MacOS/Team Duck SHOUT")"
           cmp "$app/Contents/MacOS/Team Duck SHOUT" "dist/Team Duck SHOUT.app/Contents/MacOS/Team Duck SHOUT"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$SHOUT_VERSION"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$PUBLIC_VERSION"
           SSL_CERT_FILE=/nonexistent SSL_CERT_DIR=/nonexistent "$app/Contents/MacOS/Team Duck SHOUT" --check-update-tls
       - uses: actions/upload-artifact@v4
         with:
@@ -151,7 +153,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(python3 -c 'import runpy; print(runpy.run_path("shout/updater.py")["VERSION"])')
+          version=$(awk '/^VERSION = / {print $3}' shout/updater.py)
+          display=$(awk -F'"' '/^DISPLAY_VERSION = / {print $2}' shout/updater.py)
+          [[ "$display" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for chip in Intel Apple-Silicon; do
+            mv "release/Team-Duck-SHOUT-$version-$chip.pkg" "release/Team-Duck-SHOUT-$display-$chip.pkg"
+          done
           tag="shout-v$version"
           intel="release/Team-Duck-SHOUT-$version-Intel.dmg"
           apple="release/Team-Duck-SHOUT-$version-Apple-Silicon.dmg"
@@ -159,6 +166,6 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Version $version is already published."
           else
-            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT 13.3 · revisão $version" --notes "Destaque: SHOUT Remote para iPad com QR Code, chat, filtros, rede local e link por internet."
+            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT ${display}" --notes "Destaque: Nova numeração de versões no Mac e no site. SHOUT Remote para iPad com QR Code, chat, filtros, rede local e link por internet."
           fi
 
