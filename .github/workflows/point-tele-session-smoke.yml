@@ -1,0 +1,68 @@
+name: Test Point Tele sessions installer
+on:
+  push:
+    branches: [point-tele/sessions-0.3.1]
+    paths: [.github/workflows/point-tele-session-smoke.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49500291041
+          name: TeamDuck-Point-Tele-macOS-0.3.1
+          github-token: ${{ github.token }}
+      - name: Install exact session package
+        run: |
+          pkg=$(find . -maxdepth 1 -name '*.pkg' -print -quit)
+          test -n "$pkg"
+          sudo installer -pkg "$pkg" -target /
+      - name: Smoke-test app launch
+        run: |
+          open -na '/Applications/TeamDuck Point Tele.app' --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const debug = 'http://127.0.0.1:9222/json/list';
+          let page;
+          for (let attempt=0; attempt<30 && !page; attempt++) {
+            try {
+              page = (await (await fetch(debug)).json()).find(p => p.type === 'page' && p.url.includes('index.html'));
+            } catch {}
+            if (!page) await new Promise(resolve => setTimeout(resolve,1000));
+          }
+          assert.ok(page, 'Point Tele operator window did not launch');
+          const ws = new WebSocket(page.webSocketDebuggerUrl);
+          await new Promise((resolve,reject) => {
+            ws.addEventListener('open',resolve,{once:true});
+            ws.addEventListener('error',reject,{once:true});
+          });
+          const reply = new Promise((resolve,reject) => {
+            const timer = setTimeout(()=>reject(new Error('DevTools timeout')),5000);
+            ws.addEventListener('message',({data}) => {
+              const message = JSON.parse(data);
+              if (message.id !== 1) return;
+              clearTimeout(timer);
+              resolve(message.result);
+            });
+          });
+          ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{
+            expression:'new Promise((resolve,reject)=>{const end=Date.now()+10000; const wait=()=>{if(document.readyState==="complete" && typeof pointTeleSessions!=="undefined" && document.querySelector("#sessionButton"))resolve({ title: document.title, update: !!document.querySelector("#updates"), stage: !!window.pointTele?.openStage, sessions: !!document.querySelector("#sessionButton") && typeof pointTeleSessions?.read === "function", remote: !!document.querySelector("#remoteButton") && !!window.pointTele?.startRemote });else if(Date.now()>end)reject(Error(document.title+" / "+document.readyState));else setTimeout(wait,100)};wait()})',
+            awaitPromise:true,
+            returnByValue:true
+          }}));
+          const result = await reply;
+          ws.close();
+          assert.match(result.result.value.title,/Point Tele/);
+          assert.equal(result.result.value.update,true);
+          assert.equal(result.result.value.stage,true);
+          assert.equal(result.result.value.remote,true);
+          assert.equal(result.result.value.sessions,true);
+          console.log('Point Tele launched with its operator screen and Electron bridge.');
+          JS
