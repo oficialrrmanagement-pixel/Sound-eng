@@ -160,5 +160,12 @@
         }
       ]
     }
+  ],
+  "redirects": [
+    {
+      "source": "/team-duck-v3",
+      "destination": "/",
+      "permanent": false
+    }
   ]
 }
