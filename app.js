@@ -95,45 +95,13 @@ $('registerForm').onsubmit=async e=>{
  const full_name=$('registerName').value.trim(),email=$('registerEmail').value.trim(),phone=$('registerPhone').value.trim(),password=$('registerPassword').value;
  if(!full_name||password.length<8){err.textContent='Indica o nome e uma password com pelo menos oito caracteres.';return}
  if(password!==$('registerPassword2').value){err.textContent='As passwords não coincidem.';return}
- button.disabled=true;$('registerBack').disabled=true;$('registerInviteRequest').disabled=true;button.textContent='A guardar…';form.setAttribute('aria-busy','true');
+ button.disabled=true;$('registerBack').disabled=true;button.textContent='A guardar…';form.setAttribute('aria-busy','true');
  try{
-  const result=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+'/',data:{full_name,phone,technical_registration:true}}});
-  if(result.error){const code=result.error.code||'';
-   if(code==='over_email_send_rate_limit'||code==='unexpected_failure'||(Number(result.error.status)>=500&&Number(result.error.status)<=599)){
-    // Preserve only the contact request when the email quota or server fails. Never infer account creation.
-    const queued=await sb.functions.invoke('technical-registration-backlog',{body:{action:'queue',full_name,email,phone}});
-    if(!queued.error&&queued.data?.ok===true&&queued.data?.queued===true){
-     registrationComplete(form,email,code==='over_email_send_rate_limit'?'Pedido de contacto guardado. A confirmação automática está indisponível. Ainda não foi criada uma conta. Aguarda um convite privado da administração; não precisas de repetir o pedido.':'Pedido de contacto guardado. Não foi possível confirmar a criação da conta. Aguarda um convite privado da administração; não precisas de repetir o pedido.');
-     return;
-    }
-    err.textContent='O serviço está temporariamente indisponível e não foi possível guardar o pedido de contacto. Os dados continuam no formulário.';return;
-   }
-   err.textContent=code==='over_request_rate_limit'?'Limite temporário de pedidos. Tenta novamente mais tarde.':code==='weak_password'?'Escolhe uma password mais forte.':'Não foi possível efetuar o registo. Verifica os dados e tenta novamente.';return
-  }
-  const user=result.data?.user||result.data?.session?.user;
-  if(!user?.id){err.textContent='O servidor não confirmou o pedido. Os dados continuam no formulário.';return}
-  // Supabase may return an obfuscated user for an already registered address.
-  const duplicate=Array.isArray(user.identities)&&user.identities.length===0;
-  if(result.data?.session)try{await sb.auth.signOut({scope:'local'})}catch{}
-  registrationComplete(form,email,duplicate?'Pedido recebido. Verifica a tua caixa de entrada. Se já tens conta, entra ou recupera a password.':'Dados guardados. Registo recebido com sucesso. Confirma o e-mail na tua caixa de entrada e aguarda a aprovação da administração.');
- }catch(_){err.textContent='Não foi possível comunicar com o servidor. Os dados continuam no formulário.'}
- finally{button.disabled=false;$('registerBack').disabled=false;$('registerInviteRequest').disabled=false;button.textContent='Guardar e pedir registo';form.removeAttribute('aria-busy')}
-};
-// Independent contact request when the email delivery service is unavailable.
-// This sends no password and neither creates nor activates an account.
-$('registerInviteRequest').onclick=async()=>{
- const form=$('registerForm'),button=$('registerInviteRequest'),err=$('registerError'),submit=$('registerSubmit'),back=$('registerBack');
- if(button.disabled||submit.disabled)return;err.textContent='';
- const full_name=$('registerName').value.trim(),email=$('registerEmail').value.trim(),phone=$('registerPhone').value.trim();
- if(!full_name){err.textContent='Indica o nome completo.';$('registerName').focus();return}
- if(!$('registerEmail').checkValidity()||!email){err.textContent='Indica um e-mail válido.';$('registerEmail').focus();return}
- button.disabled=submit.disabled=back.disabled=true;button.textContent='A guardar pedido…';form.setAttribute('aria-busy','true');
- try{
-  const r=await sb.functions.invoke('technical-registration-backlog',{body:{action:'queue',full_name,email,phone}});
-  if(r.error||r.data?.ok!==true||r.data?.queued!==true){err.textContent='Não foi possível guardar o pedido de convite. Os dados continuam no formulário.';return}
-  registrationComplete(form,email,'Pedido de contacto guardado. Aguarda o convite privado da administração para definires a tua password e concluíres o registo. Este pedido não cria uma conta. Não precisas de repetir o pedido.');
- }catch{err.textContent='Não foi possível comunicar. Os dados continuam no formulário.'}
- finally{button.disabled=submit.disabled=back.disabled=false;button.textContent='Pedir convite à administração';form.removeAttribute('aria-busy')}
+  const result=await sb.functions.invoke('technical-registration-direct',{body:{full_name,email,phone,password}});
+  if(result.error||result.data?.ok!==true||result.data?.received!==true){err.textContent=await edgeError(result,'Não foi possível guardar o registo. Os dados continuam no formulário.');return}
+  registrationComplete(form,email,'Pedido de registo recebido. Aguarda a aprovação da administração. Não precisas de confirmar o e-mail. Se já tens conta, usa Entrar.');
+ }catch{err.textContent='Não foi possível comunicar com o servidor. Os dados continuam no formulário.'}
+ finally{button.disabled=false;$('registerBack').disabled=false;button.textContent='Guardar e pedir registo';form.removeAttribute('aria-busy')}
 };
 // Re-send only the existing signup confirmation; never create or activate an account here.
 let registrationResendBusy=false,registrationResendUntil=0;
@@ -157,7 +125,7 @@ $('resendRegistration').onclick=async()=>{
   setTimeout(()=>{button.disabled=false;button.textContent='Reenviar confirmação de e-mail'},60000);
  }
 };
-$('loginForm').onsubmit=async e=>{e.preventDefault();$('loginError').textContent='';const b=e.submitter||$('loginForm').querySelector('button');b.disabled=true;b.textContent='A entrar…';try{const r=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(r.error||!r.data.session){$('loginError').textContent=r.error?.code==='email_not_confirmed'?'Confirma primeiro o teu e-mail. Se não o recebeste, usa Reenviar confirmação de e-mail.':'E-mail ou password incorretos.';return}await showApp()}finally{b.disabled=false;b.textContent='Entrar'}};
+$('loginForm').onsubmit=async e=>{e.preventDefault();$('loginError').textContent='';const b=e.submitter||$('loginForm').querySelector('button');b.disabled=true;b.textContent='A entrar…';try{const r=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(r.error||!r.data.session){$('loginError').textContent=r.error?.code==='email_not_confirmed'?'O teu registo aguarda aprovação da administração.':'E-mail ou password incorretos.';return}await showApp()}finally{b.disabled=false;b.textContent='Entrar'}};
 $('logout').onclick=async()=>{await sb.auth.signOut({scope:'local'});localStorage.removeItem('team-duck-v5-auth');showLogin()};document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.page').forEach(p=>p.classList.toggle('hidden',p.id!==b.dataset.page))});document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 async function inviteBoot(token){
  $('registerScreen').classList.add('hidden');$('login').classList.add('hidden');$('app').classList.add('hidden');$('inviteScreen').classList.remove('hidden');

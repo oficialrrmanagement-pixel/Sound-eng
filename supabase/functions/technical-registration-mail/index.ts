@@ -24,7 +24,7 @@ Deno.serve(async req=>{
  const row=claim.data?.[0];if(!row)return json({ok:true,skipped:true});
  if(!configured){await service.from('technical_registration_requests').update({notification_error:'provider_not_configured'}).eq('user_id',row.user_id);return json({ok:false,configured:false},503)}
  const subject='Team Duck Technical · Novo pedido de registo';
- const bodyText='Olá, Ricardo.\n\nHá um novo técnico com o e-mail confirmado a aguardar aprovação na Team Duck Technical.\n\nNome: '+row.display_name+'\nE-mail: '+row.email+'\n\nAbre a aplicação e entra em Administração → Pedidos de registo direto:\nhttps://technical.teamduck.pt/\n\nReferência: '+row.user_id;
+ const bodyText='Olá, Ricardo.\n\nHá um novo pedido de registo na Team Duck Technical a aguardar aprovação. Verifica a identidade do técnico antes de ativar a conta.\n\nNome: '+row.display_name+'\nE-mail: '+row.email+'\n\nAbre a aplicação e entra em Administração → Pedidos de registo direto:\nhttps://technical.teamduck.pt/\n\nReferência: '+row.user_id;
  try{
   const result=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env('RESEND_API_KEY'),'Content-Type':'application/json','Idempotency-Key':'technical-registration-'+row.user_id},body:JSON.stringify({from:env('TEAM_DUCK_FROM_EMAIL'),to:[recipient],subject,text:bodyText}),signal:AbortSignal.timeout(10000)});
   if(!result.ok){await service.from('technical_registration_requests').update({notification_error:'provider_http_'+result.status}).eq('user_id',row.user_id);return json({ok:false},503)}

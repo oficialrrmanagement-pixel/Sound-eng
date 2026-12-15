@@ -138,7 +138,20 @@ Deno.serve(async(req:Request)=>{
  if(b.action==='admin_review_registration'){
   if(p.role!=='admin')throw fail('Sem permissão.',403);
   if(!['approve','reject'].includes(b.response))throw fail('Ação inválida.');
-  const result=check(await service.rpc('technical_registration_review',{p_actor:id,p_user:requiredId(b.user_id),p_action:b.response}));
+  const target=requiredId(b.user_id);
+  const result=check(await service.rpc('technical_registration_review',{p_actor:id,p_user:target,p_action:b.response}));
+  if(result==='unlock_required'){
+   // The request and administrator's decision are saved first. The Auth flag
+   // unlocks password sign-in only; registration metadata does not claim email ownership.
+   const account=check(await service.auth.admin.getUserById(target));
+   if(!account?.user)throw fail('Aprovação guardada. Não foi possível consultar a conta.',503);
+   const request=check(await service.from('technical_registration_requests').select('status,reviewed_by,approval_mode').eq('user_id',target).maybeSingle());
+   const profile=check(await service.from('profiles').select('role,active,email').eq('id',target).maybeSingle());
+   if(request?.status!=='pending'||request.reviewed_by!==id||request.approval_mode!=='administration'||profile?.role!=='partner'||profile.active||String(account.user.email||'').toLowerCase()!==String(profile.email||'').toLowerCase())throw fail('O estado do pedido mudou. Atualiza a lista.',409);
+   if(!account.user.email_confirmed_at){const auth=await service.auth.admin.updateUserById(target,{email_confirm:true});if(auth.error||!auth.data.user?.email_confirmed_at)throw fail('Aprovação guardada. Não foi possível ativar a conta; tenta novamente.',503);}
+   const finished=check(await service.rpc('technical_registration_finalize_admin',{p_actor:id,p_user:target}));
+   return reply(req,{status:finished});
+  }
   return reply(req,{status:result});
  }
  if(b.action==='admin_invitations'){

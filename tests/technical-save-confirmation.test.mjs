@@ -23,25 +23,21 @@ async function setup({url='/',signedIn=false,signup,invoke,nif='123456789',failN
  const openProfile=async()=>{w.document.querySelector('#teamList [data-member]').click();await wait();assert(q('memberDialog').open)};
  return {w,q,calls,current,submit,fillRegister,openProfile,close:()=>dom.window.close()};
 }
-test('direct registration closes only after server confirms and shows pending approval',async()=>{
- const x=await setup({url:'/?registo=1',signup:async()=>({data:{user:{id:'test',identities:[{}]},session:{user:{id:'test'}}}})});
- try{x.fillRegister();x.submit('registerForm');x.submit('registerForm');await wait();assert.equal(x.calls.length,1);assert(x.q('registerScreen').classList.contains('hidden'));assert(x.q('loginNotice').textContent.includes('Dados guardados'));assert(x.q('loginNotice').textContent.includes('aprovação'));assert(x.q('app').classList.contains('hidden'));assert.equal(x.q('registerPassword').value,'');}finally{x.close()}
+test('direct registration closes after server receipt and shows pending approval',async()=>{
+ const x=await setup({url:'/?registo=1',invoke:async(name,body)=>{assert.equal(name,'technical-registration-direct');assert.deepEqual(Object.keys(body).sort(),['email','full_name','password','phone']);return {data:{ok:true,received:true}}}});
+ try{x.fillRegister();x.submit('registerForm');x.submit('registerForm');await wait();assert.equal(x.calls.length,1);assert(x.q('registerScreen').classList.contains('hidden'));assert.match(x.q('loginNotice').textContent,/Pedido de registo recebido.*aprovação/);assert.match(x.q('loginNotice').textContent,/Não precisas de confirmar/);assert(x.q('app').classList.contains('hidden'));assert.equal(x.q('registerPassword').value,'');}finally{x.close()}
 });
-test('failed or unconfirmed signup retains inputs and does not display saved notice',async()=>{
- const x=await setup({url:'/?registo=1',signup:async()=>({error:{code:'over_email_send_rate_limit'}}),invoke:async()=>({error:{message:'unavailable'}})});
- try{x.fillRegister();x.submit('registerForm');await wait();assert(!x.q('registerScreen').classList.contains('hidden'));assert.equal(x.q('registerEmail').value,'new@example.invalid');assert.match(x.q('registerError').textContent,/não foi possível guardar o pedido de contacto/);assert(!x.q('registerSubmit').disabled);assert.equal(x.q('loginNotice').textContent,'')}finally{x.close()}
+test('failed registration preserves inputs and does not show success',async()=>{
+ const x=await setup({url:'/?registo=1',invoke:async()=>({error:{message:'unavailable'}})});
+ try{x.fillRegister();x.submit('registerForm');await wait();assert(!x.q('registerScreen').classList.contains('hidden'));assert.equal(x.q('registerEmail').value,'new@example.invalid');assert.match(x.q('registerError').textContent,/Não foi possível guardar/);assert(!x.q('registerSubmit').disabled);assert.equal(x.q('loginNotice').textContent,'')}finally{x.close()}
 });
-test('mail rate limit stores only contact, closes with explicit non-account status',async()=>{
- const x=await setup({url:'/?registo=1',signup:async()=>({error:{code:'over_email_send_rate_limit'}}),invoke:async()=>({data:{ok:true,queued:true}})});
- try{x.fillRegister();x.submit('registerForm');await wait();assert(x.q('registerScreen').classList.contains('hidden'));const call=x.calls.find(r=>r.name==='technical-registration-backlog');assert.deepEqual(Object.keys(call.body).sort(),['action','email','full_name','phone']);assert.match(x.q('loginNotice').textContent,/Ainda não foi criada uma conta/);assert.equal(x.q('registerPassword').value,'');}finally{x.close()}
+test('rate limit is not bypassed by another registration path',async()=>{
+ const x=await setup({url:'/?registo=1',invoke:async()=>({error:{context:{json:async()=>({error:'Demasiadas tentativas'})}}})});
+ try{x.fillRegister();x.submit('registerForm');await wait();assert.equal(x.calls.length,1);assert(!x.q('registerScreen').classList.contains('hidden'));assert.match(x.q('registerError').textContent,/Demasiadas tentativas/);}finally{x.close()}
 });
-test('anti-abuse request limit is not bypassed by queue',async()=>{
- const x=await setup({url:'/?registo=1',signup:async()=>({error:{code:'over_request_rate_limit'}})});
- try{x.fillRegister();x.submit('registerForm');await wait();assert.equal(x.calls.length,1);assert(!x.q('registerScreen').classList.contains('hidden'));}finally{x.close()}
-});
-test('duplicate address receives a neutral message rather than false validation',async()=>{
- const x=await setup({url:'/?registo=1',signup:async()=>({data:{user:{id:'obfuscated',identities:[]}}})});
- try{x.fillRegister();x.submit('registerForm');await wait();assert(!x.q('loginNotice').textContent.includes('Dados guardados'));assert.match(x.q('loginNotice').textContent,/Se já tens conta/);assert(x.q('app').classList.contains('hidden'))}finally{x.close()}
+test('direct registration never calls signup or requires a manual invite',async()=>{
+ const x=await setup({url:'/?registo=1',invoke:async()=>({data:{ok:true,received:true}})});
+ try{x.fillRegister();x.submit('registerForm');await wait();assert.equal(x.calls.length,1);assert.equal(x.calls[0].name,'technical-registration-direct');assert.equal(x.q('registerInviteRequest'),null);assert.match(x.q('loginNotice').textContent,/Se já tens conta/);}finally{x.close()}
 });
 test('invite acceptance retains errors and returns to login after acknowledged save',async()=>{
  let attempt=0;const x=await setup({url:'/?invite=fixture',invoke:async()=>++attempt===1?{error:{context:{json:async()=>({error:'Convite temporariamente indisponível'})}}}:{data:{ok:true,email:'new@example.invalid'}}});
@@ -62,24 +58,6 @@ test('unavailable private NIF is not overwritten; general data can still be save
 test('unconfirmed write remains open instead of falsely marking saved',async()=>{
  const x=await setup({signedIn:true,invoke:async(_name,body,{current})=>({data:{ok:true,profile:{...current}}})});
  try{await x.openProfile();x.q('memberPhone').value='912345678';x.submit('memberForm');await wait();assert(x.q('memberDialog').open);assert.match(x.q('memberSaveStatus').textContent,/não confirmou/);assert.equal(x.q('memberPhone').value,'912345678');assert.equal(x.q('memberNotice').textContent,'')}finally{x.close()}
-});
-
-test('SMTP 535 mapped to unexpected_failure preserves only contact and states account creation is unconfirmed',async()=>{
- const x=await setup({url:'/?registo=1',signup:async()=>({error:{code:'unexpected_failure',status:500,message:'Error sending confirmation email'}}),invoke:async()=>({data:{ok:true,queued:true}})});
- try{x.fillRegister();x.submit('registerForm');await wait();assert(x.q('registerScreen').classList.contains('hidden'));const call=x.calls.find(r=>r.name==='technical-registration-backlog');assert.deepEqual(Object.keys(call.body).sort(),['action','email','full_name','phone']);assert.match(x.q('loginNotice').textContent,/Não foi possível confirmar a criação da conta/);assert.equal(x.q('registerPassword').value,'');}finally{x.close()}
-});
-test('SMTP failure and failed contact queue leaves form open and never says saved',async()=>{
- const x=await setup({url:'/?registo=1',signup:async()=>({error:{status:503}}),invoke:async()=>({error:{message:'unavailable'}})});
- try{x.fillRegister();x.submit('registerForm');await wait();assert(!x.q('registerScreen').classList.contains('hidden'));assert.equal(x.q('registerEmail').value,'new@example.invalid');assert.match(x.q('registerError').textContent,/não foi possível guardar o pedido de contacto/);assert.equal(x.q('loginNotice').textContent,'')}finally{x.close()}
-});
-
-test('direct invite request sends no password, closes after saving, and never creates an account',async()=>{
- const x=await setup({url:'/?registo=1',invoke:async()=>({data:{ok:true,queued:true}})});
- try{x.fillRegister();x.q('registerPassword').value=x.q('registerPassword2').value='';x.q('registerInviteRequest').click();x.q('registerInviteRequest').click();await wait();assert.equal(x.calls.length,1);assert.equal(x.calls[0].name,'technical-registration-backlog');assert.deepEqual(Object.keys(x.calls[0].body).sort(),['action','email','full_name','phone']);assert.match(x.q('loginNotice').textContent,/Este pedido não cria uma conta/);assert(x.q('app').classList.contains('hidden'));assert(x.q('registerScreen').classList.contains('hidden'));}finally{x.close()}
-});
-test('failed invite request retains contact details and does not show success',async()=>{
- const x=await setup({url:'/?registo=1',invoke:async()=>({error:{message:'unavailable'}})});
- try{x.fillRegister();x.q('registerInviteRequest').click();await wait();assert(!x.q('registerScreen').classList.contains('hidden'));assert.equal(x.q('registerName').value,'Técnico');assert.match(x.q('registerError').textContent,/Não foi possível guardar/);assert.equal(x.q('loginNotice').textContent,'');}finally{x.close()}
 });
 
 test('manual confirmation opens with token in memory and activates only on server acknowledgement',async()=>{
