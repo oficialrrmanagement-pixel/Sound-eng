@@ -1,4 +1,5 @@
 """SHOUT display on a network chosen by the operator."""
+from languages import tr
 import base64
 import queue
 import time
@@ -133,7 +134,7 @@ class Online:
         self.url = self.base + "#" + room + "." + base64.urlsafe_b64encode(key).decode().rstrip("=")
         self.snapshot = (b'{}', '"0"')
         self.done = threading.Event()
-        self.status = "A estabelecer ligação…"
+        self.status = tr('A estabelecer ligação…')
         threading.Thread(target=self.upload, daemon=True).start()
 
     def send(self, body=None):
@@ -177,13 +178,13 @@ class Online:
             try:
                 nonce = secrets.token_bytes(12)
                 self.send(nonce + self.cipher.encrypt(nonce, data, None))
-                self.status = "Internet ativa · Partilha o link apenas com a equipa."
+                self.status = tr('Internet ativa · Partilha o link apenas com a equipa.')
                 sent = revision
                 refresh = time.monotonic() + 2
             except Exception:
-                self.status = "Sem ligação ao servidor. A tentar novamente…"
+                self.status = tr('Sem ligação ao servidor. A tentar novamente…')
                 self.done.wait(3)
-        self.status = "Link expirado. Desliga e volta a ativar para criar outro."
+        self.status = tr('Link expirado. Desliga e volta a ativar para criar outro.')
         try:
             self.send()
         except Exception:
@@ -269,9 +270,9 @@ class Remote:
         frame = ttk.Frame(window, padding=18)
         frame.pack()
         ttk.Label(frame, text="SHOUT Remote · Tablet", style="Heading.TLabel").pack()
-        ttk.Label(frame, text="Escolhe a rede do tablet. Usa uma rede privada de confiança.\nQuem tiver o link pode ler as últimas 200 mensagens e escrever.").pack(pady=10)
+        ttk.Label(frame, text=tr('Escolhe a rede do tablet. Usa uma rede privada de confiança.\nQuem tiver o link pode ler as últimas 200 mensagens e escrever.')).pack(pady=10)
         options = interfaces()
-        options["Internet · link cifrado (8 horas)"] = "online"
+        options[tr('Internet · link cifrado (8 horas)')] = "online"
         selector = ttk.Combobox(frame, values=list(options), width=48, state="readonly")
         selector.pack()
         if len(options) > 1:
@@ -290,8 +291,8 @@ class Remote:
             qr.configure(image=qr.image)
             link.set(url)
             selector.configure(state="disabled")
-            action.configure(text="Desligar Remote")
-            status.configure(text="Lê o QR Code com a câmara do tablet. Podes fechar esta janela.")
+            action.configure(text=tr('Desligar Remote'))
+            status.configure(text=tr('Lê o QR Code com a câmara do tablet. Podes fechar esta janela.'))
 
         def toggle():
             if self.server:
@@ -299,30 +300,30 @@ class Remote:
                 qr.configure(image="")
                 link.set("")
                 selector.configure(state="readonly")
-                action.configure(text="Ativar Remote")
-                status.configure(text="Desligado. O próximo acesso terá um novo código.")
-            elif selector.get() in options:
+                action.configure(text=tr('Ativar Remote'))
+                status.configure(text=tr('Desligado. O próximo acesso terá um novo código.'))
+            elif 0 <= selector.current() < len(options):
                 try:
-                    if options[selector.get()] == "online":
+                    if list(options.values())[selector.current()] == "online":
                         self.metadata = None
                         self.server = Online()
                         display(self.server.url)
                     else:
-                        display(self.start(options[selector.get()]))
+                        display(self.start(list(options.values())[selector.current()]))
                 except Exception as error:
                     self.stop()
                     status.configure(text=str(error))
             else:
-                status.configure(text="Liga o computador à rede local e volta a abrir esta janela.")
+                status.configure(text=tr('Liga o computador à rede local e volta a abrir esta janela.'))
 
-        action = ttk.Button(frame, text="Ativar Remote", command=toggle, style="Accent.TButton")
+        action = ttk.Button(frame, text=tr('Ativar Remote'), command=toggle, style="Accent.TButton")
         action.pack()
         def copy_link():
             if link.get():
                 root.clipboard_clear()
                 root.clipboard_append(link.get())
 
-        ttk.Button(frame, text="Copiar link", command=copy_link).pack(pady=5)
+        ttk.Button(frame, text=tr('Copiar link'), command=copy_link).pack(pady=5)
 
         def monitor():
             if isinstance(self.server, Online):
@@ -344,7 +345,7 @@ PAGE = r"""<!doctype html><html lang="pt-PT"><meta charset="utf-8">
 *{box-sizing:border-box}body{margin:0;background:#151614;color:#f6f2e9;font:17px -apple-system,system-ui,sans-serif;--size:26px}
 header{position:sticky;top:0;background:#22231f;border-bottom:1px solid #49483f;padding:14px 4vw;z-index:1}
 nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}strong{font-size:23px;margin-right:auto}small{color:#edcd92;display:block;font:bold 11px system-ui;letter-spacing:1px}
-button,input{color:inherit;background:#161714;border:1px solid #554f43;border-radius:8px;padding:11px;font-size:16px}
+select,button,input{color:inherit;background:#161714;border:1px solid #554f43;border-radius:8px;padding:11px;font-size:16px}
 input{width:100%;margin:8px 0}#status{font-size:15px;color:#99eca9;margin-top:8px}
 #filters{max-height:50vh;overflow:auto}#channels{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
 button[aria-pressed=false]{opacity:.47;text-decoration:line-through}main{padding:0 4vw 50px}
@@ -354,7 +355,7 @@ article b{display:block;font-size:17px;margin-bottom:6px}aside{background:#a52a3
 form{position:sticky;bottom:0;padding:8px 4vw max(8px,env(safe-area-inset-bottom));background:#22231f;border-top:1px solid #554f43}
 form div{display:flex;align-items:center;gap:8px}form input{min-width:0;margin:3px 0}form button{background:#493c29;color:#ffda99}output{color:#edcd92;font-size:14px}
 </style>
-<header><nav><strong><small>TEAM DUCK</small>SHOUT</strong><button id="options">Canais e palavras-chave</button><button id="smaller">A−</button><button id="larger">A+</button><button id="full">Ecrã inteiro</button></nav>
+<header><nav><strong><small>TEAM DUCK</small>SHOUT</strong><select id="language" aria-label="Idioma"><option>Português</option><option>English</option><option>Español</option><option>Français</option></select><button id="options">Canais e palavras-chave</button><button id="smaller">A−</button><button id="larger">A+</button><button id="full">Ecrã inteiro</button></nav>
 <div id="status">A ligar…</div>
 <div hidden id="filters"><div id="channels"></div><button id="all">Todos</button> <button id="none">Nenhum</button>
 <p><label>Palavras-chave pessoais · separa por vírgulas<input id="terms" placeholder="FOH, rosas, line check" maxlength="1600"></label><output id="saved">Só neste navegador</output>
@@ -377,8 +378,8 @@ try{
 function saveAlerts(){
  try{
   localStorage.setItem(settings,JSON.stringify({terms:$('#terms').value,shared:$('#shared').checked}))
-  $('#saved').textContent='Guardado neste navegador'
- }catch{$('#saved').textContent='Apenas nesta página'}
+  $('#saved').textContent=t('Guardado neste navegador')
+ }catch{$('#saved').textContent=t('Apenas nesta página')}
 }
 $('#terms').oninput=saveAlerts
 $('#shared').onchange=saveAlerts
@@ -405,7 +406,7 @@ function draw(){
    timer=setTimeout(()=>banner.hidden=true,5000)
   }
  }
- if(!feed.children.length)feed.textContent='A aguardar mensagens dos canais selecionados.'
+ if(!feed.children.length)feed.textContent=t('A aguardar mensagens dos canais selecionados.')
  last=state.rows.at(-1)?.[0]||last
  if(follow&&!feed.hidden)window.scrollTo(0,document.documentElement.scrollHeight)
 }
@@ -429,7 +430,7 @@ $('#full').onclick=()=>{if(document.fullscreenElement||document.webkitFullscreen
 function compose(){
  $('form').hidden=!state?.reply
  if(!state?.reply)return
- const people=new Set(['Todos','Base',...state.channels.map(c=>c[0])])
+ const people=new Set([t('Todos'),'Base',...state.channels.map(c=>c[0])])
  for(const row of state.rows){
   const found=/^(?:Mac|Remote) · (.+) → /.exec(row[3])
   if(found)people.add(found[1])
@@ -444,13 +445,13 @@ $('form').onsubmit=async e=>{
  const draft=$('#draft').value
  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),8000)
  $('#send').disabled=true
- $('output').textContent='A enviar…'
+ $('form output').textContent=t('A enviar…')
  try{
   const res=await fetch('/message',{method:'POST',headers:{'X-Shout':key,'Content-Type':'application/json'},body:JSON.stringify(values),signal:ctrl.signal})
   if(!res.ok)throw Error()
   if($('#draft').value===draft)$('#draft').value=''
-  $('output').textContent='Em fila · Confirma no chat · Visível a todos'
- }catch{$('output').textContent='Envio por confirmar · Verifica o chat antes de repetir'}
+  $('form output').textContent=t('Em fila · Confirma no chat · Visível a todos')
+ }catch{$('form output').textContent=t('Envio por confirmar · Verifica o chat antes de repetir')}
  finally{clearTimeout(timeout);$('#send').disabled=false}
 }
 async function poll(){
@@ -461,7 +462,7 @@ async function poll(){
   if(!res.ok)throw Error()
   const next=await res.json()
   if(!next.channels)throw Error()
-  $('#status').textContent=next.running?'● Ligado · Captação ativa':'● Ligado · Captação parada'
+  $('#status').textContent=next.running?t('● Ligado · Captação ativa'):t('● Ligado · Captação parada')
   $('#status').style.color='#99eca9'
   if(!state||next.rev!==state.rev){
    if(!state)last=next.rows.at(-1)?.[0]||0
@@ -469,10 +470,48 @@ async function poll(){
    state=next;compose();filters();draw()
   }
  }catch{
-  $('#status').style.color='#ffada2';$('#status').textContent='Sem ligação · A tentar novamente. Se o Remote reiniciou, lê o novo código.'
+  $('#status').style.color='#ffada2';$('#status').textContent=t('Sem ligação · A tentar novamente. Se o Remote reiniciou, lê o novo código.')
   feed.replaceChildren();banner.hidden=true;state=null;compose()
  }finally{clearTimeout(timeout);setTimeout(poll,650)}
 }
+const wordsUI={"De": ["De", "From", "De", "De"], "Para": ["Para", "To", "Para", "À"], "Todos": ["Todos", "Everyone", "Todos", "Tous"], "Mensagem": ["Mensagem", "Message", "Mensaje", "Message"], "Enviar": ["Enviar", "Send", "Enviar", "Envoyer"], "Idioma": ["Idioma", "Language", "Idioma", "Langue"], "Canais e palavras-chave": ["Canais e palavras-chave", "Channels and keywords", "Canales y palabras clave", "Canaux et mots-clés"], "Ecrã inteiro": ["Ecrã inteiro", "Full screen", "Pantalla completa", "Plein écran"], "A ligar…": ["A ligar…", "Connecting…", "Conectando…", "Connexion…"], "Nenhum": ["Nenhum", "None", "Ninguno", "Aucun"], "Palavras-chave pessoais · separa por vírgulas": ["Palavras-chave pessoais · separa por vírgulas", "Personal keywords · separate with commas", "Palabras clave personales · separa con comas", "Mots-clés personnels · sépare par des virgules"], "Só neste navegador": ["Só neste navegador", "Only in this browser", "Solo en este navegador", "Dans ce navigateur uniquement"], "Receber também os alertas do computador": ["Receber também os alertas do computador", "Also receive alerts from the computer", "Recibir también las alertas del ordenador", "Recevoir aussi les alertes de l’ordinateur"], "O teu nome": ["O teu nome", "Your name", "Tu nombre", "Ton nom"], "Destinatário": ["Destinatário", "Recipient", "Destinatario", "Destinataire"], "Escreve uma mensagem": ["Escreve uma mensagem", "Write a message", "Escribe un mensaje", "Écris un message"], "Visível a todos": ["Visível a todos", "Visible to everyone", "Visible para todos", "Visible par tous"], "Guardado neste navegador": ["Guardado neste navegador", "Saved in this browser", "Guardado en este navegador", "Enregistré dans ce navigateur"], "Apenas nesta página": ["Apenas nesta página", "Only on this page", "Solo en esta página", "Sur cette page uniquement"], "A aguardar mensagens dos canais selecionados.": ["A aguardar mensagens dos canais selecionados.", "Waiting for messages from the selected channels.", "Esperando mensajes de los canales seleccionados.", "En attente des messages des canaux sélectionnés."], "A enviar…": ["A enviar…", "Sending…", "Enviando…", "Envoi…"], "Em fila · Confirma no chat · Visível a todos": ["Em fila · Confirma no chat · Visível a todos", "Queued · Check chat · Visible to everyone", "En cola · Comprueba el chat · Visible para todos", "En attente · Vérifie le chat · Visible par tous"], "Envio por confirmar · Verifica o chat antes de repetir": ["Envio por confirmar · Verifica o chat antes de repetir", "Not confirmed · Check chat before resending", "Sin confirmar · Comprueba el chat antes de repetir", "Envoi à confirmer · Vérifie le chat avant de renvoyer"], "● Ligado · Captação ativa": ["● Ligado · Captação ativa", "● Connected · Capturing", "● Conectado · Captura activa", "● Connecté · Capture active"], "● Ligado · Captação parada": ["● Ligado · Captação parada", "● Connected · Capture off", "● Conectado · Captura parada", "● Connecté · Capture arrêtée"], "Sem ligação · A tentar novamente. Se o Remote reiniciou, lê o novo código.": ["Sem ligação · A tentar novamente. Se o Remote reiniciou, lê o novo código.", "Disconnected · Retrying. If Remote restarted, scan the new code.", "Sin conexión · Reintentando. Si Remote se reinició, escanea el código nuevo.", "Déconnecté · Nouvelle tentative. Si Remote a redémarré, scanne le nouveau code."]}
+const codes=['pt','en','es','fr'],picker=document.querySelector('#language')
+let lng=0
+function t(s){return wordsUI[s]?.[lng]||s}
+const staticLabels=[]
+for(const el of document.querySelectorAll('header *,form *,form')){
+ for(const node of el.childNodes){
+  if(node.nodeType!==3)continue
+  const key=node.data.trim()
+  if(wordsUI[key])staticLabels.push([node,key,node.data])
+ }
+}
+function selectLanguage(){
+ const prev=lng
+ lng=picker.selectedIndex
+ document.documentElement.lang=codes[lng]
+ for(const [node,key,original] of staticLabels){
+  if(node.isConnected)node.data=original.replace(key,t(key))
+ }
+ for(const element of document.querySelectorAll('input,select')){
+  for(const a of ['placeholder','aria-label']){
+   const s=element.getAttribute(a)
+   const row=Object.values(wordsUI).find(r=>r[prev]===s)
+   if(row)element.setAttribute(a,row[lng])
+  }
+ }
+ for(const el of document.querySelectorAll('#status,output')){
+  const row=Object.values(wordsUI).find(r=>r[prev]===el.textContent)
+  if(row)el.textContent=row[lng]
+ }
+ if($('#dest').value===wordsUI.Todos[prev])$('#dest').value=t('Todos')
+ if(state){compose();draw()}
+}
+try{const i=codes.indexOf(localStorage.getItem('teamduck.shout.lang'));if(i>=0)picker.selectedIndex=i}catch{}
+picker.onchange=()=>{selectLanguage();try{localStorage.setItem('teamduck.shout.lang',codes[lng])}catch{}}
+selectLanguage()
+
 poll()
 </script></html>"""
+
 

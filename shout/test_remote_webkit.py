@@ -21,6 +21,9 @@ with sync_playwright() as p:
  for page in [a,c]:
   page.goto(url)
   page.wait_for_selector('#channels button',state='attached',timeout=4500)
+ for language,title in [('English','Send'),('Español','Enviar'),('Français','Envoyer')]:
+  a.select_option('#language',label=language)
+  assert a.inner_text('#send')==title and c.inner_text('#send')=='Enviar'
  a.click('#options')
  a.click('#none')
  a.locator('#channels button').first.click()
@@ -48,6 +51,7 @@ with sync_playwright() as p:
   assert 'Recebido' in page.inner_text('article')
  a.reload()
  a.wait_for_selector('#channels button',state='attached',timeout=4500)
+ assert a.inner_text('#send')=='Envoyer'
  assert a.input_value('#terms')=='rosas' and c.input_value('#terms')==''
  r.add('13:06',-1,'Mac · Base → rosas','#edcd92','Verifica a DI')
  r.publish(channels,False)
@@ -60,4 +64,5 @@ with sync_playwright() as p:
  assert url.split('#')[1]!=r.start('127.0.0.1').split('#')[1]
  r.stop()
  print("PASS")
+
 

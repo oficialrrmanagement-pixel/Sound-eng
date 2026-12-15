@@ -1,4 +1,5 @@
 """Install authenticated GitHub release assets on normal exit."""
+from languages import tr
 import ctypes
 import hashlib
 import json
@@ -15,8 +16,8 @@ import urllib.error
 import ssl
 import certifi
 
-DISPLAY_VERSION = "1.0.4"
-VERSION = 24
+DISPLAY_VERSION = "1.0.5"
+VERSION = 25
 REPO = "oficialrrmanagement-pixel/Sound-eng"
 PREFIX = f"https://github.com/{REPO}/releases/download/"
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
@@ -73,7 +74,7 @@ def prepare_update():
     target = Path(sys.executable).resolve().parents[2]
     allowed = {Path("/Applications").resolve(), (Path.home() / "Applications").resolve()}
     if not target.is_dir() or target.parent not in allowed or not os.access(target.parent, os.W_OK):
-        raise OSError("Abre o SHOUT na pasta Aplicações do teu utilizador, com permissão de escrita.")
+        raise OSError(tr('Abre o SHOUT na pasta Aplicações do teu utilizador, com permissão de escrita.'))
     release = available_release()
     if release is None:
         return None
@@ -90,11 +91,11 @@ def prepare_update():
             while chunk := response.read(1024 * 1024):
                 total += len(chunk)
                 if total > size:
-                    raise ValueError("O ficheiro excede o tamanho publicado.")
+                    raise ValueError(tr('O ficheiro excede o tamanho publicado.'))
                 digest.update(chunk)
                 file.write(chunk)
         if total != size or digest.hexdigest() != checksum:
-            raise ValueError("A verificação do instalador falhou.")
+            raise ValueError(tr('A verificação do instalador falhou.'))
         command = ["/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", str(volume), str(image)]
         subprocess.run(command, check=True, capture_output=True, timeout=45)
         try:
@@ -104,7 +105,7 @@ def prepare_update():
                 identity = plistlib.load(file)
             if (identity.get("CFBundleIdentifier") != IDENTIFIER
                     or identity.get("CFBundleVersion") != str(version)):
-                raise ValueError("A identidade ou a versão da atualização não confere.")
+                raise ValueError(tr('A identidade ou a versão da atualização não confere.'))
             subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(candidate)],
                            check=True, capture_output=True, timeout=45)
         finally:

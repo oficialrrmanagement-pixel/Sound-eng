@@ -84,6 +84,22 @@ jobs:
           root.update()
           app.remote.show(root)
           root.update()
+          import languages as lang
+          import json
+          before=app.patch_data()
+          for code,button in [('en','Start'),('es','Iniciar'),('fr','Démarrer'),('pt','Iniciar')]:
+              lang.switch(app,code)
+              root.update()
+              assert app.start_button.cget("text")==button
+              assert app.model_selector.current()==1
+              assert app.patch_data()==before
+              assert app.interface.winfo_ismapped() and app.speech.winfo_ismapped()
+              assert all(x.winfo_ismapped() for x in app.strip.winfo_children())
+          app.speech.current(2)
+          lang.switch(app,'en')
+          app.save_settings()
+          saved=json.loads(app.settings_path.read_text())
+          assert saved['speech']=='es' and saved['interface']=='en'
           root.destroy()
           PY
       - name: Package the app
@@ -114,7 +130,7 @@ jobs:
           pyinstaller --noconfirm --windowed --onedir --icon TeamDuck.icns --name "Team Duck SHOUT" --osx-bundle-identifier pt.rosas.shout --collect-data certifi --collect-all pywhispercpp --collect-all _sounddevice_data shout/shout.py
           /usr/libexec/PlistBuddy -c 'Add :NSMicrophoneUsageDescription string "A SHOUT usa a entrada de áudio para transcrever as comunicações."' "dist/Team Duck SHOUT.app/Contents/Info.plist"
           plist="dist/Team Duck SHOUT.app/Contents/Info.plist"
-          display=$(python -c 'import runpy; print(runpy.run_path("shout/updater.py").get("DISPLAY_VERSION",0))')
+          display=$(PYTHONPATH=shout python -c 'import runpy; print(runpy.run_path("shout/updater.py").get("DISPLAY_VERSION",0))')
           echo "PUBLIC_VERSION=$display" >> "$GITHUB_ENV"
           for key in CFBundleVersion CFBundleShortVersionString; do
             /usr/libexec/PlistBuddy -c "Set :$key $SHOUT_VERSION" "$plist" ||
@@ -135,14 +151,14 @@ jobs:
           if command -v SetFile >/dev/null; then SetFile -a C image; fi
           hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
           hdiutil verify "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
-      - name: Replace existing build 23 in place
+      - name: Replace existing build 24 in place
         env:
           GH_TOKEN: ${{ github.token }}
           CHIP: ${{ matrix.chip }}
         run: |
           set -eu
-          base="Team-Duck-SHOUT-1.0.3-$CHIP"
-          gh release download shout-v23 -p "$base.pkg"
+          base="Team-Duck-SHOUT-1.0.4-$CHIP"
+          gh release download shout-v24 -p "$base.pkg"
           installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
           app="$HOME/Applications/Team Duck SHOUT.app"
           old=$(shasum "$app/Contents/MacOS/Team Duck SHOUT")
@@ -219,5 +235,5 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Version $version is already published."
           else
-            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT ${display}" --notes "Destaque: Nova vista geral inspirada no anúncio da Team Duck. Canais com medidores segmentados, chat em linhas de cor e alertas em destaque."
+            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT ${display}" --notes "Destaque: Português, inglês, espanhol e francês no Mac e no Remote. Escolha independente do idioma da interface e da fala no Mac."
           fi

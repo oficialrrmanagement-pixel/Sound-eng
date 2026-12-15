@@ -1,4 +1,6 @@
 """SHOUT • desktop console for the existing audio, routing and chat controllers."""
+import languages as lang
+from languages import tr
 import tkinter as tk
 from tkinter import ttk
 
@@ -82,41 +84,49 @@ class Console:
         label(brand, 'TEAM DUCK', 11, GOLD, True).pack(anchor='w')
         label(brand, 'SHOUT', 30, WHITE, True).pack(anchor='w')
         label(top, 'v'+version, 13, GOLD, True).pack(side='left', padx=(9,14))
-        self.start_button = action(top, 'Iniciar', self.toggle, 'Accent.TButton', width=9)
+        self.start_button = action(top, tr('Iniciar'), self.toggle, 'Accent.TButton', width=9)
         self.start_button.pack(side='right', padx=(8,17))
-        self.live = label(top, '●  Captação parada', 13, MUTED, True)
+        self.live = label(top, tr('●  Captação parada'), 13, MUTED, True)
         self.live.pack(side='right', padx=8)
         nav = frame(top)
         nav.pack(side='right', padx=10)
-        for t, cmd in [('Vista geral', self.overview), ('Matriz', self.open_matrix),
-                       ('GPI / Sinais', self.open_gpi), ('Remote · Tablet', lambda: self.remote.show(root))]:
-            action(nav, t, cmd, 'Accent.TButton' if t=='Vista geral' else 'TButton',width=-1).pack(side='left',padx=3)
+        for t, cmd in [(tr('Vista geral'), self.overview), (tr('Matriz'), self.open_matrix),
+                       (tr('GPI / Sinais'), self.open_gpi), ('Remote · Tablet', lambda: self.remote.show(root))]:
+            action(nav, t, cmd, 'Accent.TButton' if t==tr('Vista geral') else 'TButton',width=-1).pack(side='left',padx=3)
         caption=label(top,'',14,WHITE,anchor='w',width=1)
         caption.pack(side='left',fill='x',expand=True)
-        caption.bind('<Configure>',lambda e:caption.configure(text='—    Intercom · Transcrição em direto' if e.width>=242 else 'Intercom' if e.width>=76 else ''))
+        caption.bind('<Configure>',lambda e:caption.configure(text=tr('—    Intercom · Transcrição em direto') if e.width>=242 else 'Intercom' if e.width>=76 else ''))
         frame(root, RULE, height=1).pack(fill='x')
         strip=frame(root,BG)
         strip.pack(fill='x',padx=15,pady=10)
-        self.count=label(tile(strip,'ENTRADAS ATIVAS'),'00',18,WHITE,True)
+        self.count=label(tile(strip,tr('ENTRADAS ATIVAS')),'00',18,WHITE,True)
         self.count.pack(anchor='w',padx=11,pady=(0,4))
-        self.model_selector=ttk.Combobox(tile(strip,'MOTOR DE VOZ'),state='readonly',width=20,
+        self.model_keys=list(models)
+        self.model_selector=ttk.Combobox(tile(strip,tr('MOTOR DE VOZ')),state='readonly',width=20,
                                          font=face(13,True),values=list(models))
-        self.model_selector.set('Precisão · Medium')
+        self.model_selector.current(1)
         self.model_selector.pack(padx=6,pady=(1,4))
-        self.net=label(tile(strip,'REDE'),'OSC  ·  RRCS',12,MUTED,True)
+        self.net=label(tile(strip,tr('REDE')),'OSC  ·  RRCS',12,MUTED,True)
         self.net.pack(anchor='w',padx=9,pady=(3,5))
         self.strip=strip
-        for b in (action(strip,'Guardar preset',self.save_preset),action(strip,'Carregar preset',self.load_preset),
-                  action(strip,'Guardar patch',self.save_patch),action(strip,'Abrir patch',self.load_patch)):
+        for b in (action(strip,tr('Guardar preset'),self.save_preset),action(strip,tr('Carregar preset'),self.load_preset),
+                  action(strip,tr('Guardar patch'),self.save_patch),action(strip,tr('Abrir patch'),self.load_patch)):
             b.configure(style='Small.TButton', width=-1)
             b.pack(side='right',padx=(5,0),ipady=3)
         footer=frame(root,BG)
         footer.pack(side='bottom',fill='x',padx=15,pady=7)
-        self.update_button=action(footer,'↻ Atualizar',lambda:self.check_update(True),'Small.TButton')
+        self.update_button=action(footer,tr('↻ Atualizar'),lambda:self.check_update(True),'Small.TButton')
         self.update_button.pack(side='left')
-        self.refresh_button=action(footer,'Atualizar entradas',self.refresh,'Small.TButton')
+        self.refresh_button=action(footer,tr('Atualizar entradas'),self.refresh,'Small.TButton')
         self.refresh_button.pack(side='left',padx=(6,0))
         label(footer,'Developed by Rosas',11,MUTED,True).pack(side='right',padx=(8,0))
+        self.interface=ttk.Combobox(footer,values=lang.NAMES,width=10,state='readonly',font=face(12))
+        self.speech=ttk.Combobox(footer,values=lang.NAMES,width=10,state='readonly',font=face(12))
+        for ctrl,title in ((self.speech,tr('Fala')),(self.interface,tr('Idioma'))):
+            ctrl.current(0)
+            ctrl.pack(side='right',padx=(4,6))
+            label(footer,title,12,GOLD,True).pack(side='right')
+        self.interface.bind('<<ComboboxSelected>>',lambda _:lang.switch(self,lang.LANGS[self.interface.current()]))
         label(footer,textvariable=self.status,fg=MUTED,size=12,anchor='w',width=1).pack(side='left',fill='x',expand=True,padx=10)
         main=frame(root,BG)
         main.pack(fill='both',expand=True,padx=12)
@@ -132,8 +142,8 @@ class Console:
             pane.pack_propagate(False)
             panes.append(pane)
         left,center,right=panes
-        label(left,'Canais de entrada',20,WHITE,True).pack(anchor='w',pady=(0,5))
-        label(left,'Clica no número para mudar a cor.',12,MUTED).pack(anchor='w',pady=(0,10))
+        label(left,tr('Canais de entrada'),20,WHITE,True).pack(anchor='w',pady=(0,5))
+        label(left,tr('Clica no número para mudar a cor.'),12,MUTED).pack(anchor='w',pady=(0,10))
         canvas=tk.Canvas(left,width=1,highlightthickness=0,background=PANEL)
         scroll=ttk.Scrollbar(left,command=canvas.yview)
         scroll.pack(side='right',fill='y')
@@ -150,9 +160,9 @@ class Console:
         self.channel_canvas=canvas
         h=frame(center)
         h.pack(fill='x',pady=(0,9))
-        label(h,'Chat em direto',20,WHITE,True).pack(side='left')
-        action(h,'Exportar chat',self.export,'Small.TButton').pack(side='right')
-        action(h,'Limpar chat',self.clear,'Small.TButton').pack(side='right',padx=5)
+        label(h,tr('Chat em direto'),20,WHITE,True).pack(side='left')
+        action(h,tr('Exportar chat'),self.export,'Small.TButton').pack(side='right')
+        action(h,tr('Limpar chat'),self.clear,'Small.TButton').pack(side='right',padx=5)
         self.alert_panel=frame(center,'#342d21',highlightthickness=2,highlightbackground=GOLD)
         self.alert_from=label(self.alert_panel,'',13,GOLD,True,anchor='w',width=1)
         self.alert_from.pack(fill='x',padx=(13,120),pady=(11,0))
@@ -179,7 +189,7 @@ class Console:
         if getattr(self,'last_indicators',None)==state:
             return
         self.last_indicators=state
-        self.live.configure(text='●  Captação ativa' if on else '●  Captação parada',fg=GREEN if on else MUTED)
+        self.live.configure(text=tr('●  Captação ativa') if on else tr('●  Captação parada'),fg=GREEN if on else MUTED)
         self.start_button.configure(style='Stop.TButton' if on else 'Accent.TButton')
         self.count.configure(text=f'{state[2]:02d} / 24')
         self.net.configure(text=network or 'OSC · RRCS  /  Off',fg=GREEN if network else MUTED)
@@ -203,7 +213,7 @@ class Console:
         selector.bind('<<ComboboxSelected>>',lambda _:self.assign_channel(idx))
         if idx==0:
             selector.set(default)
-        control=action(card,'Adicionar',lambda:self.toggle_channel(idx),'Small.TButton',width=8)
+        control=action(card,tr('Adicionar'),lambda:self.toggle_channel(idx),'Small.TButton',width=9)
         control.grid(row=1,column=2,sticky='e',pady=(5,8))
         meter=Meter(card)
         meter.grid(row=2,column=0,columnspan=3,sticky='ew')
@@ -214,7 +224,7 @@ class Console:
         self.meters.append((meter,level))
 
     def terms_panel(self,right):
-        label(right,'Alertas',20,WHITE,True).pack(anchor='w')
+        label(right,tr('Alertas'),20,WHITE,True).pack(anchor='w')
         frame(right,RULE,height=1).pack(fill='x',pady=8)
 
         def field(title,hint,height):
@@ -237,7 +247,7 @@ class Console:
                 else:
                     edit.delete('insert linestart','insert lineend +1c')
                 edit.focus_set()
-            action(heading,'Retirar',remove,'Small.TButton').pack(side='right')
+            action(heading,tr('Retirar'),remove,'Small.TButton').pack(side='right')
 
             row=frame(right)
             row.pack(fill='x',pady=(5,0))
@@ -256,14 +266,14 @@ class Console:
             value.pack(fill='x',expand=True)
             return edit
 
-        self.keywords=field('Palavras e expressões','Alerta',3)
-        label(right,'Uma por linha. Usa | para variantes.',12,MUTED).pack(anchor='w',pady=4)
+        self.keywords=field(tr('Palavras e expressões'),tr('Alerta'),3)
+        label(right,tr('Uma por linha. Usa | para variantes.'),12,MUTED).pack(anchor='w',pady=4)
         controls=frame(right)
         controls.pack(fill='x')
-        for text,cmd,style in [('Testar alerta',self.test_alert,'TButton'),('Confirmar',self.acknowledge_alert,'Accent.TButton')]:
+        for text,cmd,style in [(tr('Testar alerta'),self.test_alert,'TButton'),(tr('Confirmar'),self.acknowledge_alert,'Accent.TButton')]:
             action(controls,text,cmd,style).pack(side='left',fill='x',expand=True,padx=2)
-        ttk.Checkbutton(right,text='Animar anões nos alertas',variable=self.animations).pack(anchor='w',pady=5)
+        ttk.Checkbutton(right,text=tr('Animar anões nos alertas'),variable=self.animations).pack(anchor='w',pady=5)
         frame(right,RULE,height=1).pack(fill='x',pady=(0,6))
-        self.vocab=field('Vocabulário técnico','Termo',4)
+        self.vocab=field(tr('Vocabulário técnico'),tr('Termo'),4)
         self.keywords.bind('<<Modified>>',self.update_alert_terms)
         self.keywords.edit_modified(False)
