@@ -1,0 +1,135 @@
+name: Package and test Point Tele 0.4.0
+on:
+  push:
+    branches: [point-tele/update-0.4.0]
+    paths: [.github/workflows/point-tele-verified-mac.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49509946821
+          name: TeamDuck-Point-Tele-macOS-0.4.0
+          github-token: ${{ github.token }}
+      - name: Apply local app signature and package
+        run: |
+          set -euo pipefail
+          pkg="$(find . -maxdepth 1 -name '*.pkg' -print -quit)"
+          test -n "$pkg"
+          sudo installer -pkg "$pkg" -target /
+          mkdir -p "$RUNNER_TEMP/signed" output
+          app="$RUNNER_TEMP/signed/TeamDuck Point Tele.app"
+          /usr/bin/ditto '/Applications/TeamDuck Point Tele.app' "$app"
+          /usr/bin/codesign --force --deep --sign - "$app"
+          /usr/bin/codesign --verify --deep --strict --all-architectures "$app"
+          /usr/bin/lipo "$app/Contents/MacOS/TeamDuck Point Tele" -verify_arch x86_64 arm64
+          /usr/bin/lipo "$app/Contents/Resources/point-tele-swap" -verify_arch x86_64 arm64
+          /usr/bin/pkgbuild --component "$app" --identifier pt.teamduck.pointtele --version 0.4.0 --install-location /Applications output/TeamDuck_Point_Tele_macOS_0.4.0_Universal.pkg
+          /usr/bin/hdiutil create -quiet -format UDZO -volname 'TeamDuck Point Tele' -srcfolder "$RUNNER_TEMP/signed" output/TeamDuck_Point_Tele_macOS_0.4.0_Universal.dmg
+      - name: Test verified in-place bundle replacement
+        run: |
+          set -euo pipefail
+          sudo installer -pkg output/TeamDuck_Point_Tele_macOS_0.4.0_Universal.pkg -target /
+          /usr/bin/codesign --verify --deep --strict '/Applications/TeamDuck Point Tele.app'
+          mkdir -p "$HOME/Applications" "$RUNNER_TEMP/fixture"
+          source=/Applications/'TeamDuck Point Tele.app'
+          target="$HOME/Applications/TeamDuck Point Tele.app"
+          candidate="$RUNNER_TEMP/fixture/TeamDuck Point Tele.app"
+          /usr/bin/ditto "$source" "$target"
+          /usr/bin/ditto "$source" "$candidate"
+          /usr/bin/plutil -replace CFBundleShortVersionString -string 0.4.1 "$candidate/Contents/Info.plist"
+          /usr/bin/codesign --force --deep --sign - "$candidate"
+          /usr/bin/codesign --verify --deep --strict "$candidate"
+          hdiutil create -quiet -format UDZO -srcfolder "$RUNNER_TEMP/fixture" "$RUNNER_TEMP/update.dmg"
+          node --input-type=commonjs <<'JS'
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const {execFileSync}=require('node:child_process');
+          const path=require('node:path');
+          const crypto=require('node:crypto');
+          const {Readable}=require('node:stream');
+          const {createMacUpdater}=require('./point-tele-update-base/mac-update.cjs');
+          (async()=>{
+            const root=path.join(process.env.HOME,'Applications','TeamDuck Point Tele.app','Contents');
+            process.execPath=path.join(root,'MacOS','TeamDuck Point Tele');
+            process.resourcesPath=path.join(root,'Resources');
+            const fixture=path.join(process.env.RUNNER_TEMP,'update.dmg');
+            const size=fs.statSync(fixture).size;
+            const hash=crypto.createHash('sha256');
+            for await(const part of fs.createReadStream(fixture))hash.update(part);
+            const digest='sha256:'+hash.digest('hex');
+            const name='TeamDuck_Point_Tele_macOS_0.4.1_Universal.dmg';
+            const url='https://github.com/oficialrrmanagement-pixel/Sound-eng/releases/download/point-tele-v0.4.1/'+name;
+            let relaunched=false,quit=false;
+            const updater=createMacUpdater({getVersion:()=> '0.4.0',relaunch:()=>{relaunched=true;},quit:()=>{quit=true;}},
+              async target=>target===url?new Response(Readable.toWeb(fs.createReadStream(fixture))):
+                Response.json([{tag_name:'point-tele-v0.4.1',assets:[{name,browser_download_url:url,digest,size}]}]));
+            const appData=path.join(process.env.HOME,'Library','Application Support','PointTeleUpdateTest');
+            fs.mkdirSync(appData,{recursive:true});
+            const session=path.join(appData,'session.json');
+            fs.writeFileSync(session,'{"title":"Alinhamento de teste"}');
+            assert.equal((await updater.check()).state,'available');
+            assert.equal((await updater.download()).state,'ready');
+            await updater.apply();
+            assert.ok(relaunched && quit);
+            assert.equal(execFileSync('/usr/bin/plutil',['-extract','CFBundleShortVersionString','raw','-o','-',path.join(root,'Info.plist')],{encoding:'utf8'}).trim(),'0.4.1');
+            assert.equal(JSON.parse(fs.readFileSync(session,'utf8')).title,'Alinhamento de teste');
+            console.log('Verified hash, DMG, bundle signature, in-place version change and data outside app bundle.');
+          })().catch(error=>{console.error(error);process.exitCode=1;});
+          JS
+      - name: Smoke-test app launch
+        run: |
+          open -na '/Applications/TeamDuck Point Tele.app' --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const debug = 'http://127.0.0.1:9222/json/list';
+          let page;
+          for (let attempt=0; attempt<30 && !page; attempt++) {
+            try {
+              page = (await (await fetch(debug)).json()).find(p => p.type === 'page' && p.url.includes('index.html'));
+            } catch {}
+            if (!page) await new Promise(resolve => setTimeout(resolve,1000));
+          }
+          assert.ok(page, 'Point Tele operator window did not launch');
+          const ws = new WebSocket(page.webSocketDebuggerUrl);
+          await new Promise((resolve,reject) => {
+            ws.addEventListener('open',resolve,{once:true});
+            ws.addEventListener('error',reject,{once:true});
+          });
+          const reply = new Promise((resolve,reject) => {
+            const timer = setTimeout(()=>reject(new Error('DevTools timeout')),5000);
+            ws.addEventListener('message',({data}) => {
+              const message = JSON.parse(data);
+              if (message.id !== 1) return;
+              clearTimeout(timer);
+              resolve(message.result);
+            });
+          });
+          ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{
+            expression:'new Promise((resolve,reject)=>{const end=Date.now()+10000; const wait=()=>{if(document.readyState==="complete" && typeof pointTeleSessions!=="undefined" && document.querySelector("#sessionButton"))resolve({title:document.title,update:!!document.querySelector("#updates"),stage:!!window.pointTele?.openStage,sessions:true,remote:!!window.pointTele?.startRemote});else if(Date.now()>end)reject(Error(document.title+" / "+document.readyState));else setTimeout(wait,100)};wait()})',
+            awaitPromise:true,
+            returnByValue:true
+          }}));
+          const result = await reply;
+          ws.close();
+          assert.match(result.result.value.title,/Point Tele/);
+          assert.equal(result.result.value.update,true);
+          assert.equal(result.result.value.stage,true);
+          assert.equal(result.result.value.remote,true);
+          assert.equal(result.result.value.sessions,true);
+          console.log('Point Tele launched with its operator screen and Electron bridge.');
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeamDuck-Point-Tele-macOS-0.4.0-verified
+          path: output/*
+          if-no-files-found: error
