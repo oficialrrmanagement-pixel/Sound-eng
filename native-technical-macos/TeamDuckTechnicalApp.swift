@@ -155,6 +155,7 @@ extension TechnicalShell:WKNavigationDelegate,WKUIDelegate {
     }
     func webView(_ webView:WKWebView,navigationAction:WKNavigationAction,didBecome download:WKDownload){download.delegate=downloadDelegate}
     func webView(_ webView:WKWebView,navigationResponse:WKNavigationResponse,didBecome download:WKDownload){download.delegate=downloadDelegate}
+    func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!){signOut()}
     func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){
         if (error as NSError).code != NSURLErrorCancelled {loadError="Não foi possível abrir a Team Duck. Verifica a ligação à internet."}
     }
@@ -196,7 +197,7 @@ struct TechnicalRoot:View{
 @main struct TeamDuckTechnical:App{
     @StateObject private var shell=TechnicalShell()
     var body: some Scene{
-        WindowGroup("Team Duck Technical"){
+        Window("Team Duck Technical",id:"main"){
             TechnicalRoot(shell:shell)
         }.windowResizability(.contentMinSize)
         .commands{CommandMenu("Team Duck"){Button("Atualizar aplicação"){shell.reload()}.keyboardShortcut("r",modifiers:.command)}}
