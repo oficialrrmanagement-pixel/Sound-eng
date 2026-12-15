@@ -1,4 +1,4 @@
-# Team Duck — Sound Engineer Management
+# Team Duck Technical — Sound Engineer Management
 
 Aplicação móvel/web de gestão de trabalho para técnicos de som.
 

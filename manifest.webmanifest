@@ -1,1 +1,30 @@
-{"id":"/team-duck-v3","name":"Team Duck","short_name":"Team Duck","start_url":"/","scope":"/","display":"standalone","background_color":"#061008","theme_color":"#00843D","icons":[{"src":"/401FB0DA-DAD2-49CE-89E0-A9850A0722F7.png","sizes":"any","type":"image/png","purpose":"any"},{"src":"/401FB0DA-DAD2-49CE-89E0-A9850A0722F7.png","sizes":"any","type":"image/png","purpose":"maskable"}]}
+{
+  "id": "/team-duck-v3",
+  "name": "Team Duck Technical",
+  "short_name": "Team Duck Technical",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#061008",
+  "theme_color": "#00843D",
+  "icons": [
+    {
+      "src": "/technical-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/technical-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/technical-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
