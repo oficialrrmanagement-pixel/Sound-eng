@@ -1,3 +1,13 @@
+import sys
+import logging
+from voice_process import Voice, worker, verify
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--voice-worker"]:
+    worker(int(sys.argv[2]), sys.argv[3])
+    sys.exit(0)
+if __name__ == "__main__" and sys.argv[1:2] == ["--verify-worker"]:
+    verify(sys.argv[2])
+    sys.exit(0)
 import csv
 import datetime as dt
 import json
@@ -29,7 +39,7 @@ from remote import Remote, clean_message
 from gpi import ADDRESS, SignalInput
 from rrcs import RrcsInput
 from updater import DISPLAY_VERSION as VERSION, install_update, prepare_update
-from pywhispercpp.model import Model
+
 from scipy.signal import resample_poly
 
 
@@ -124,8 +134,6 @@ class Shout(Console):
         self.vocab_terms = ()
         self.alert_until = 0
         self.generation = 0
-        self.model = None
-        self.model_name = None
         self.mascots = []
         self.last_mascot = None
         self.alert_started = 0
@@ -182,7 +190,7 @@ class Shout(Console):
         self.root.protocol("WM_DELETE_WINDOW", self.request_exit)
         if sys.platform == "darwin":
             self.root.createcommand("::tk::mac::Quit", self.request_exit)
-        self.tick()
+        self.pump()
 
     def load_mascots(self):
         for name, image_data in MASCOTS:
@@ -545,7 +553,8 @@ class Shout(Console):
         threading.Thread(target=self.capture, args=(self.stop_event, model_name), daemon=True).start()
 
     def capture(self, stop, model_name):
-        packets = queue.Queue(maxsize=250)
+        voice = Voice(model_name,stop)
+        packets = queue.Queue(maxsize=60)
         channels = range(len(self.channels))
         rates = {}
         streams = {}
@@ -572,7 +581,7 @@ class Shout(Console):
                 try:
                     columns = [port for _, port in active]
                     packets.put_nowait((self.generation, device, rate, active,
-                                        audio[:, columns].copy(), time.time()))
+                                        audio[:, columns], time.time()))
                 except queue.Full:
                     if now - last_queue_warning >= 3:
                         last_queue_warning = now
@@ -615,23 +624,21 @@ class Shout(Console):
                     prompt = ", ".join(terms)[:400].strip(", ")
                     if prompt:
                         options["initial_prompt"] = f"{lang.PROMPTS[self.spoken_code]}: {prompt}."
-                    segments = self.model.transcribe(pcm, **options)
-                    sentence = " ".join(segment.text.strip() for segment in segments).strip()
+                    sentence = voice.transcribe(pcm, options)
                     if sentence:
                         self.events.put(("line", generation, idx, timestamp, sentence))
+                except (ConnectionError,InterruptedError) as error:
+                    if not stop.is_set():
+                        self.events.put(("error",tr('Erro de transcrição: {}',error)))
+                    stop.set()
+                    return
                 except Exception as error:
                     self.events.put(("status", tr('Erro de transcrição: {}', error)))
 
         decoder = None
         generation = self.generation
         try:
-            if self.model_name != model_name:
-                self.model = None
-                self.model_name = None
-                threads = min(8, max(2, (os.cpu_count() or 4) - 1))
-                self.model = Model(model_name, n_threads=threads, params_sampling_strategy=1,
-                                   print_progress=False, print_realtime=False, print_timestamps=False)
-                self.model_name = model_name
+            voice.start()
             if stop.is_set():
                 return
             decoder = threading.Thread(target=decode, daemon=True)
@@ -702,30 +709,44 @@ class Shout(Console):
                         continue
                     rates[idx] = rate
                     samples = audio[:, column]
+                    if not samples.size:
+                        continue
+                    if not np.isfinite(samples).all():
+                        np.nan_to_num(samples,copy=False,nan=0,posinf=0,neginf=0)
+                    np.clip(samples,-1.,1.,out=samples)
                     self.levels[idx] = (time.monotonic(), float(np.max(np.abs(samples))))
                     voiced = np.sqrt(np.mean(samples * samples)) >= .003
                     if not voiced and not phrases[idx]:
-                        preroll[idx].append(samples)
+                        preroll[idx].append(samples.copy())
                         continue
                     if voiced and not phrases[idx]:
                         started[idx] = timestamp
                         phrases[idx].extend(preroll[idx])
                         preroll[idx].clear()
                     if voiced or phrases[idx]:
-                        phrases[idx].append(samples)
+                        phrases[idx].append(samples.copy())
                         silence[idx] = 0 if voiced else silence[idx] + 1
                         if silence[idx] >= 7 or len(phrases[idx]) >= 100:
                             send(idx, generation)
             for idx in channels:
                 send(idx, generation)
+        except InterruptedError:
+            if not stop.is_set():
+                self.events.put(("error","SHOUT audio interrupted"))
         except Exception as error:
             self.events.put(("error", str(error)))
         finally:
             for stream in streams.values():
                 close_input(stream)
             if decoder:
-                jobs.put(None)
+                while decoder.is_alive():
+                    try:
+                        jobs.put(None,timeout=.25)
+                        break
+                    except queue.Full:
+                        continue
                 decoder.join()
+            voice.close()
             self.events.put(("stopped",))
 
     def update_alert_terms(self, _=None):
@@ -1057,6 +1078,17 @@ class Shout(Console):
         except Exception as error:
             self.events.put(("update", None, str(error) or type(error).__name__))
 
+    def pump(self):
+        try:
+            self.tick()
+        except Exception as exc:
+            logging.warning("UI tick failed: %s",type(exc).__name__)
+        finally:
+            try:
+                self.root.after(70,self.pump)
+            except tk.TclError:
+                pass
+
     def tick(self):
         self.poll_gpi()
         for _ in range(100):
@@ -1136,13 +1168,13 @@ class Shout(Console):
         for message in self.remote.receive():
             self.write_text(*message)
         self.remote.publish(self.channels, self.stop_event is not None)
-        self.root.after(70, self.tick)
+
 
     def update_meters(self, now):
         for index, (meter, label) in enumerate(self.meters):
             timestamp, peak = self.levels.get(index, (0, 0))
             active = self.channels[index][0].get() and self.channel_selectors[index].get()
-            if now - timestamp > .22 or not active:
+            if not math.isfinite(peak) or now - timestamp > .22 or not active:
                 peak = 0
             if peak >= .985:
                 self.clip_until[index] = now + 1
@@ -1500,6 +1532,13 @@ if __name__ == "__main__":
     if "--check-runtime" in sys.argv:
         sd.query_devices()
         sys.exit(0)
+    try:
+        log=Path.home()/"Library"/"Logs"/"Team Duck SHOUT"
+        log.mkdir(parents=True,exist_ok=True)
+        from logging.handlers import RotatingFileHandler
+        logging.basicConfig(handlers=[RotatingFileHandler(log/"shout.log",maxBytes=200000,backupCount=1)],format="%(asctime)s %(message)s")
+    except OSError:
+        pass
     root = tk.Tk()
     app = Shout(root)
     try:
@@ -1516,5 +1555,3 @@ if __name__ == "__main__":
             install_update(app.prepared_update)
         except OSError as error:
             print(f"Não foi possível instalar a atualização: {error}", file=sys.stderr)
-
-

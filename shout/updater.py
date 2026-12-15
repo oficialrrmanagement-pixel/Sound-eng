@@ -16,8 +16,8 @@ import urllib.error
 import ssl
 import certifi
 
-DISPLAY_VERSION = "1.0.5"
-VERSION = 25
+DISPLAY_VERSION = "1.0.6"
+VERSION = 26
 REPO = "oficialrrmanagement-pixel/Sound-eng"
 PREFIX = f"https://github.com/{REPO}/releases/download/"
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
@@ -128,5 +128,3 @@ def install_update(prepared):
             raise OSError(error, os.strerror(error))
     finally:
         stage.cleanup()
-
-

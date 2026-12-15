@@ -86,6 +86,10 @@ jobs:
           root.update()
           import languages as lang
           import json
+          import time
+          for invalid in [float("nan"),float("inf"),float("-inf")]:
+              app.levels[0]=(time.monotonic(),invalid)
+              app.update_meters(time.monotonic())
           before=app.patch_data()
           for code,button in [('en','Start'),('es','Iniciar'),('fr','Démarrer'),('pt','Iniciar')]:
               lang.switch(app,code)
@@ -140,6 +144,8 @@ jobs:
           codesign --force --sign - "dist/Team Duck SHOUT.app"
           codesign --verify --deep --strict "dist/Team Duck SHOUT.app"
           "dist/Team Duck SHOUT.app/Contents/MacOS/Team Duck SHOUT" --check-runtime
+          curl -fsSL --retry 3 --max-time 160 https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin -o "$RUNNER_TEMP/ggml-tiny.bin"
+          "dist/Team Duck SHOUT.app/Contents/MacOS/Team Duck SHOUT" --verify-worker "$RUNNER_TEMP/ggml-tiny.bin"
       - name: Create disk image
         env:
           CHIP: ${{ matrix.chip }}
@@ -151,14 +157,14 @@ jobs:
           if command -v SetFile >/dev/null; then SetFile -a C image; fi
           hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
           hdiutil verify "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
-      - name: Replace existing build 24 in place
+      - name: Replace existing build 25 in place
         env:
           GH_TOKEN: ${{ github.token }}
           CHIP: ${{ matrix.chip }}
         run: |
           set -eu
-          base="Team-Duck-SHOUT-1.0.4-$CHIP"
-          gh release download shout-v24 -p "$base.pkg"
+          base="Team-Duck-SHOUT-1.0.5-$CHIP"
+          gh release download shout-v25 -p "$base.pkg"
           installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
           app="$HOME/Applications/Team Duck SHOUT.app"
           old=$(shasum "$app/Contents/MacOS/Team Duck SHOUT")
@@ -235,5 +241,5 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Version $version is already published."
           else
-            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT ${display}" --notes "Destaque: Português, inglês, espanhol e francês no Mac e no Remote. Escolha independente do idioma da interface e da fala no Mac."
+            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT ${display}" --notes "Estabilidade na captação. Isolamento e recuperação do motor de voz e proteção contra amostras inválidas."
           fi
