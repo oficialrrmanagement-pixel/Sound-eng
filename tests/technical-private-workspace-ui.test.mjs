@@ -24,6 +24,8 @@ case 'request':data={id:'req-new'};break;
 case 'respond':accepted=true;data={concert_id:'work-copy'};break;
 case 'shared_artist':data={artist:{name:'Show 2',photo_url:'https://example.invalid/photo'},files:[{id:'file1',name:'Rider.pdf',category:'rider',size_bytes:500}]};break;
 case 'admin_directory':data={users:[{name:'Técnico B',role:'Técnico',active:true,online:true}]};break;
+case 'admin_registrations':data={registrations:[{user_id:'new1',display_name:'Novo técnico',email:'new@example.invalid',status:'pending',email_confirmed:true},{user_id:'new2',display_name:'Sem confirmação',email:'new2@example.invalid',status:'pending',email_confirmed:false}]};break;
+case 'admin_review_registration':data={status:'approved'};break;
 case 'admin_invitations':data={invitations:[]};break;
 }return {data,error:null}}}};
 w.eval(readFileSync(new URL('../technical-private-workspace.js',import.meta.url),'utf8'));
@@ -40,5 +42,6 @@ q('tdSubOffer').value='350.50';q('tdSubExtraFiles').querySelector('input').check
 const req=actions.find(a=>a.action==='request');assert.equal(req.offered_fee,'350.50');assert.deepEqual(Array.from(req.extra_file_ids),['plot1']);assert(q('tdSubProposal').hidden);assert(!q('tdSubSent').hidden);assert(decodeURIComponent(q('tdSubSent').querySelector('a').href).includes('technical.teamduck.pt/?substitutions=1'));ok('fee required, explicit extra technical file and agreed amount submitted');
 assert(q('tdSubRequests').textContent.includes('280'));await clickText(q('tdSubRequests'),'Aceitar');assert.equal(loaded,1);assert(q('tdSubRequests').textContent.includes('Aceite'));await clickText(q('tdSubRequests'),'Área do artista');assert(!q('tdSharedMaterials').hidden);assert(q('tdSharedTitle').textContent.includes('Show 2'));assert(q('tdSharedFileList').textContent.includes('Rider.pdf'));ok('recipient acceptance refreshes own calendar and opens artist materials');
 w.me.role='admin';await w.TeamDuckPrivateWorkspace.open('admin');assert(q('tdSubPanel').hidden);assert(!q('tdAdminPanel').hidden);assert(q('tdAdminUsers').textContent.includes('Online'));assert(!q('tdAdminUsers').textContent.includes('Cachet'));ok('admin directory shows status without work or finance');
+assert.equal(q('tdRegistrationCount').textContent,'(2)');const approveButtons=[...q('tdRegistrationList').querySelectorAll('button')].filter(b=>b.textContent==='Aprovar');assert.equal(approveButtons.length,2);assert.equal(approveButtons[0].disabled,false);assert.equal(approveButtons[1].disabled,true);approveButtons[0].click();await flush();assert(actions.some(x=>x.action==='admin_review_registration'&&x.user_id==='new1'&&x.response==='approve'));ok('administrator can approve verified registration only');
 console.log('All '+n+' UI test groups passed.');
 w.close();

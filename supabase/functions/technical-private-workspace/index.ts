@@ -130,6 +130,17 @@ Deno.serve(async(req:Request)=>{
   const costs=[];for(let start=0;;start+=500){const rows=check(await service.from('technical_substitution_requests').select('source_concert_id,offered_fee').eq('requester_id',id).eq('status','accepted').order('id').range(start,start+499));costs.push(...rows);if(rows.length<500)break;}
   return reply(req,{costs});
  }
+ if(b.action==='admin_registrations'){
+  if(p.role!=='admin')throw fail('Sem permissão.',403);
+  const rows=check(await service.rpc('technical_registration_list',{p_actor:id}));
+  return reply(req,{registrations:rows});
+ }
+ if(b.action==='admin_review_registration'){
+  if(p.role!=='admin')throw fail('Sem permissão.',403);
+  if(!['approve','reject'].includes(b.response))throw fail('Ação inválida.');
+  const result=check(await service.rpc('technical_registration_review',{p_actor:id,p_user:requiredId(b.user_id),p_action:b.response}));
+  return reply(req,{status:result});
+ }
  if(b.action==='admin_invitations'){
   if(p.role!=='admin')throw fail('Sem permissão.',403);
   const rows=check(await service.from('team_invitations').select('id,email,submitted_at,accepted_at,revoked_at,rejected_at,approved_at,expires_at,created_at').order('created_at',{ascending:false}).limit(150));
