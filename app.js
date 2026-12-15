@@ -119,7 +119,29 @@ $('registerForm').onsubmit=async e=>{
  }catch(_){err.textContent='Não foi possível comunicar com o servidor. Os dados continuam no formulário.'}
  finally{button.disabled=false;$('registerBack').disabled=false;button.textContent='Guardar e pedir registo';form.removeAttribute('aria-busy')}
 };
-$('loginForm').onsubmit=async e=>{e.preventDefault();$('loginError').textContent='';const b=e.submitter||$('loginForm').querySelector('button');b.disabled=true;b.textContent='A entrar…';try{const r=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(r.error||!r.data.session){$('loginError').textContent=r.error?.code==='email_not_confirmed'?'Confirma primeiro o endereço de e-mail e aguarda aprovação.':'E-mail ou password incorretos.';return}await showApp()}finally{b.disabled=false;b.textContent='Entrar'}};
+// Re-send only the existing signup confirmation; never create or activate an account here.
+let registrationResendBusy=false,registrationResendUntil=0;
+$('resendRegistration').onclick=async()=>{
+ const button=$('resendRegistration'),field=$('email'),error=$('loginError'),notice=$('loginNotice');
+ if(registrationResendBusy||Date.now()<registrationResendUntil)return;
+ error.textContent='';notice.textContent='';
+ if(!field.value.trim()||!field.checkValidity()){error.textContent='Indica o endereço de e-mail usado no registo.';field.focus();return}
+ registrationResendBusy=true;button.disabled=true;button.textContent='A pedir confirmação…';
+ try{
+  const {error:err}=await sb.auth.resend({type:'signup',email:field.value.trim(),options:{emailRedirectTo:location.origin+'/'}});
+  if(err){
+   const limited=err.code==='over_email_send_rate_limit'||err.code==='over_request_rate_limit'||err.status===429;
+   error.textContent=limited?'O serviço de e-mail está temporariamente limitado. O pedido de registo não foi apagado. Tenta novamente mais tarde.':'Não foi possível pedir o reenvio. Tenta novamente mais tarde.';
+  }else{
+   notice.textContent='Pedido de reenvio recebido. Se existir um registo por confirmar, verifica a caixa de entrada e o spam. A conta continua sujeita a aprovação.';
+  }
+ }catch{error.textContent='Não foi possível comunicar com o servidor. Tenta novamente.'}
+ finally{
+  registrationResendBusy=false;registrationResendUntil=Date.now()+60000;button.textContent='Reenviar confirmação de e-mail (1 min)';
+  setTimeout(()=>{button.disabled=false;button.textContent='Reenviar confirmação de e-mail'},60000);
+ }
+};
+$('loginForm').onsubmit=async e=>{e.preventDefault();$('loginError').textContent='';const b=e.submitter||$('loginForm').querySelector('button');b.disabled=true;b.textContent='A entrar…';try{const r=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(r.error||!r.data.session){$('loginError').textContent=r.error?.code==='email_not_confirmed'?'Confirma primeiro o teu e-mail. Se não o recebeste, usa Reenviar confirmação de e-mail.':'E-mail ou password incorretos.';return}await showApp()}finally{b.disabled=false;b.textContent='Entrar'}};
 $('logout').onclick=async()=>{await sb.auth.signOut({scope:'local'});localStorage.removeItem('team-duck-v5-auth');showLogin()};document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.page').forEach(p=>p.classList.toggle('hidden',p.id!==b.dataset.page))});document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 async function inviteBoot(token){
  $('registerScreen').classList.add('hidden');$('login').classList.add('hidden');$('app').classList.add('hidden');$('inviteScreen').classList.remove('hidden');
