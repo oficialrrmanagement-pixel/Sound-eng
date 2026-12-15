@@ -38,7 +38,8 @@
           "from": "point-tele-swap",
           "to": "point-tele-swap"
         }
-      ]
+      ],
+      "x64ArchFiles": "Contents/Resources/point-tele-swap"
     },
     "pkg": {
       "installLocation": "/Applications",
