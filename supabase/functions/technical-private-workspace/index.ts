@@ -4,6 +4,7 @@ const service=createClient(env('SUPABASE_URL'),env('SUPABASE_SERVICE_ROLE_KEY'),
 const origins=new Set(['https://technical.teamduck.pt','https://rosas-sound-eng-v3.vercel.app']);
 const positions=new Set(['FOH','ROH','FOH + ROH']);
 const validId=(x:unknown)=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x);
+const safePath=(path:unknown,prefix:string):path is string=>typeof path==='string'&&path.startsWith(prefix)&&!/[\\%\x00-\x1f]/.test(path)&&!path.split('/').some(z=>z==='..'||z==='.');
 const requiredId=(x:unknown)=>{if(!validId(x))throw Object.assign(Error('Identificador inválido.'),{status:400});return x};
 const fail=(msg:string,status=400)=>Object.assign(Error(msg),{status});
 const check=(r:any)=>{if(r.error)throw fail('Não foi possível concluir a operação.',400);return r.data};
@@ -18,11 +19,11 @@ async function active(req:Request){
  return p;
 }
 async function requestList(id:string){
- const rows=check(await service.from('technical_substitution_requests').select('id,source_concert_id,requester_id,recipient_id,starts_at,ends_at,artist_name,venue,city,position,status,recipient_concert_id,created_at,responded_at').or('requester_id.eq.'+id+',recipient_id.eq.'+id).order('created_at',{ascending:false}).limit(150));
+ const rows=check(await service.from('technical_substitution_requests').select('id,source_concert_id,requester_id,recipient_id,starts_at,ends_at,artist_name,venue,city,position,offered_fee,currency,status,recipient_concert_id,created_at,responded_at').or('requester_id.eq.'+id+',recipient_id.eq.'+id).order('created_at',{ascending:false}).limit(150));
  const people=[...new Set(rows.flatMap((r:any)=>[r.requester_id,r.recipient_id]))];
  const labels=people.length?check(await service.from('profiles').select('id,full_name').in('id',people)):[];
  const names=new Map(labels.map((p:any)=>[p.id,p.full_name]));
- return rows.map((r:any)=>({id:r.id,direction:r.requester_id===id?'outgoing':'incoming',other_name:names.get(r.requester_id===id?r.recipient_id:r.requester_id)||'Técnico',starts_at:r.starts_at,ends_at:r.ends_at,artist_name:r.artist_name,venue:r.venue,city:r.city,position:r.position,status:r.status,created_at:r.created_at,responded_at:r.responded_at,...(r.requester_id===id?{my_concert_id:r.source_concert_id}:r.recipient_concert_id?{my_concert_id:r.recipient_concert_id}:{})}));
+ return rows.map((r:any)=>({id:r.id,direction:r.requester_id===id?'outgoing':'incoming',other_name:names.get(r.requester_id===id?r.recipient_id:r.requester_id)||'Técnico',starts_at:r.starts_at,ends_at:r.ends_at,artist_name:r.artist_name,venue:r.venue,city:r.city,position:r.position,offered_fee:r.offered_fee,currency:r.currency,status:r.status,created_at:r.created_at,responded_at:r.responded_at,...(r.requester_id===id?{my_concert_id:r.source_concert_id}:r.recipient_concert_id?{my_concert_id:r.recipient_concert_id}:{})}));
 }
 Deno.serve(async(req:Request)=>{
  if(req.method==='OPTIONS')return reply(req,{},200);
@@ -47,16 +48,47 @@ Deno.serve(async(req:Request)=>{
   const rows=check(await service.rpc('technical_workspace_candidates',{p_actor:id,p_concert:requiredId(b.concert_id)}));
   return reply(req,{candidates:rows});
  }
+ if(b.action==='proposal_files'){
+  const files=check(await service.rpc('technical_workspace_proposal_files',{p_actor:id,p_concert:requiredId(b.concert_id)}));
+  return reply(req,{files});
+ }
  if(b.action==='request'){
-  const rid=check(await service.rpc('technical_workspace_request',{p_actor:id,p_concert:requiredId(b.concert_id),p_recipient:requiredId(b.recipient_id)}));
+  const fee=String(b.offered_fee??'');
+  if(!/^\d{1,7}(?:\.\d{1,2})?$/.test(fee)||Number(fee)>1000000)throw fail('Indica o cachet proposto, em euros, com até duas casas decimais.');
+  const extras=b.extra_file_ids??[];
+  if(!Array.isArray(extras)||extras.length>100||extras.some((x:unknown)=>!validId(x)))throw fail('Materiais inválidos.');
+  const rid=check(await service.rpc('technical_workspace_request',{p_actor:id,p_concert:requiredId(b.concert_id),p_recipient:requiredId(b.recipient_id),p_offer:fee,p_extra_files:[...new Set(extras)]}));
   return reply(req,{id:rid});
  }
  if(b.action==='respond'){
-  if(!['accept','decline','cancel'].includes(b.response))throw fail('Resposta inválida.');
+  if(!['accept','decline','cancel','withdraw'].includes(b.response))throw fail('Resposta inválida.');
   const cid=check(await service.rpc('technical_workspace_respond',{p_actor:id,p_request:requiredId(b.request_id),p_action:b.response}));
   return reply(req,{concert_id:cid});
  }
  if(b.action==='requests')return reply(req,{requests:await requestList(id)});
+ if(b.action==='shared_artist'||b.action==='shared_file'){
+  const requestId=requiredId(b.request_id);
+  const grant=check(await service.rpc('technical_workspace_shared_artist',{p_actor:id,p_request:requestId}))?.[0];
+  if(!grant)throw fail('O acesso aos materiais desta substituição não está ativo.',403);
+  const files=check(await service.rpc('technical_workspace_shared_files',{p_actor:id,p_request:requestId}));
+  if(b.action==='shared_artist'){
+   let photo_url=null;
+   if(safePath(grant.photo_path,'artists/'+grant.artist_id+'/')){const pic=await service.storage.from('team-images').createSignedUrl(grant.photo_path,300);if(!pic.error)photo_url=pic.data.signedUrl}
+   return reply(req,{artist:{name:grant.artist_name,photo_url},files:files.map((f:any)=>({id:f.id,name:f.file_name,category:f.category,mime_type:f.mime_type,size_bytes:f.size_bytes}))});
+  }
+  const f=files.find((x:any)=>x.id===requiredId(b.file_id));
+  if(!f)throw fail('Ficheiro indisponível.',404);
+  const paths=Array.isArray(f.chunks)&&f.chunks.length?f.chunks:(f.storage_path?[f.storage_path]:[]);
+  // Avoid signing a path from any other artist, even if a stored row is malformed.
+  const prefix=String(grant.artist_id)+'/';
+  if(!paths.length||paths.length>100||paths.some((x:unknown)=>!safePath(x,prefix)))throw fail('Ficheiro indisponível.',404);
+  const signed=await service.storage.from('artist-files').createSignedUrls(paths,300);
+  if(signed.error||!signed.data||signed.data.length!==paths.length||signed.data.some((x:any)=>!x.signedUrl||x.error))throw fail('Não foi possível preparar o ficheiro.',503);
+  // Preserve chunk order; never send raw storage path.
+  const urls=paths.map((path:string)=>signed.data.find((x:any)=>x.path===path)?.signedUrl);
+  if(urls.some((x:unknown)=>!x))throw fail('Não foi possível preparar o ficheiro.',503);
+  return reply(req,{name:f.file_name,mime_type:f.mime_type,urls,expires_in:300});
+ }
  if(b.action==='admin_directory'){
   if(p.role!=='admin')throw fail('Sem permissão.',403);
   const profiles=check(await service.from('profiles').select('id,full_name,email,active,role,created_at').order('full_name').limit(1000));

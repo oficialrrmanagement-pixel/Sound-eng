@@ -20,20 +20,34 @@ complete. The existing production database and accounts are untouched.
 - Search reveals only enabled candidates with a matching function, and a binary
   availability result for the chosen upcoming job. No schedule reasons or
   other events are exposed. A requester must own that job.
-- An accepted request creates a new, private work record for the recipient with
-  only the event details necessary to do the work. No fees, financial notes,
-  client billing data, documents or calendar identifiers are copied. Any
-  payment/fee agreed privately is recorded separately by each technician.
+- The requesting technician enters the **offered cachet (EUR)** before sending.
+  The recipient sees that amount, never the source cachet. Acceptance creates
+  a detached, private work record with the offered amount as its own fee.
+  No original fee, billing details, financial notes or external calendar IDs
+  are copied. The source technician sees their own client fee and their own
+  accepted outgoing substitution offer; incorporate the latter in their own
+  accounting without sharing the original fee.
+- Active acceptance grants the recipient a read-only technical artist area:
+  rider/audio/image/stage plot/technical files (automatically), plus explicitly
+  selected generic documents. Artist name and technical photo only, no
+  original artist billing fields. Generic files need explicit selection
+  because the current categories can contain invoices; filenames/categories
+  cannot establish a file's content. The UI warns the requester not to select
+  financial documents. Only approved files from the exact artist are signed
+  by the server, with short-lived 300-second URLs. Newly uploaded technical
+  files are visible during the active grant. Downloads already made cannot
+  be remotely recalled; existing signed URLs remain valid until expiry.
+- Access ends at the work's end, account deactivation, source cancellation,
+  recipient withdrawal, or material event changes. If a date, venue or other
+  essential work detail changes, the old proposal/accepted recipient copy
+  is cancelled and a new proposal is required, rather than silently booking
+  the recipient at a changed time. Historical private accounting is retained.
 - The pending offer shares its operational event details only between its two
-  participants. No admin exception. Future workflows for accepted-event
-  changes/cancellation must explicitly notify both participants; the initial
-  foundation prevents accepting stale or duplicate requests.
+  participants. No admin exception. The staged foundation cancels stale proposals and shows the updated status. Actual push/email notification delivery after changes is still to be integrated/tested.
 
 ## Existing data and compatibility
 
-An initial count on 2026-12-15 found 73 works, none missing all possible owner
-references; three had a substitute and none had conflicting non-null
-owner/principal IDs. This is a read-only observation, not a migrated dataset.
+An initial count on 2026-12-15 found 73 works, none missing all possible owner references; three had a substitute and none had conflicting non-null owner/principal IDs. A subsequent artist-link audit found one work referencing an artist with a different owner, and 27 works referencing artists with a secondary owner. The cutover guard blocks the release until mismatched ownership is reconciled. Preserve each technician's own records and reconcile shared materials without exposing original financial fields. This is a read-only observation, not a migrated dataset.
 Recheck at cutover. Resolve the ownership of each legacy artist, work, document
 and legacy assignment; retain historic finance in the rightful private space.
 Handle the three legacy substitutions with participant-specific snapshots, not
@@ -107,14 +121,24 @@ permissions without broadening access to other users.
 ## Foundation files
 
 - database/technical-private-workspaces-foundation.sql: service-only substitute
-  settings, presence and requests; availability and atomic private-copy
-  acceptance. This is additive and is not the complete privacy cutover.
+  settings, presence, proposals with fee and technical-file grants; availability,
+  atomic private-copy acceptance and revocation when essential details change.
+  This is additive and is not the complete privacy cutover.
+- database/technical-private-workspaces-ownership-cutover.sql: tested draft of
+  owner-only RLS and Storage access. Contains a preflight guard against unresolved
+  cross-owner work/artist links. DO NOT apply to production until legacy data and
+  privileged Edge Functions are migrated and end-to-end tested.
 - supabase/functions/technical-private-workspace/index.ts: staged Auth-checked
   minimal-output API. Future audit required before live deployment.
 - technical-private-workspace.js: staged UI module; NOT linked to live HTML.
-- tests/technical-private-workspace.test.mjs: PGlite synthetic fixture exercising
-  owner-only search, direct client denial, busy candidates, admin rejection,
-  recipient acceptance and zero source fee transfer. Install
-  @electric-sql/pglite@0.3.15 in an isolated test directory to run. The test
-  fixture is not a full clone of production triggers or policies.
+- tests/technical-private-workspace.test.mjs: 16 PGlite synthetic test groups.
+- tests/technical-private-workspace-api.test.mjs: 8 API test groups with mock
+  Supabase/Auth/Storage injected in Node (Node 24 required for TypeScript stripping).
+- tests/technical-private-workspace-ui.test.mjs: 5 jsdom interaction test groups.
+- tests/technical-private-workspace-ownership.test.mjs: 5 PGlite RLS/Storage policy
+  groups including the cross-owner preflight guard. The schema fixture is
+  representative, not a full production clone.
+- Run in tests/ with Node 24, npm ci, then npm test. 34 groups pass in staging.
+  No real email, external calendar, downloaded production file, live account
+  or full production migration was exercised.
 
