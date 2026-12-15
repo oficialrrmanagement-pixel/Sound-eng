@@ -1,0 +1,70 @@
+{
+  "name": "teamduck-point-tele",
+  "version": "0.4.0",
+  "description": "Teleponto de palco TeamDuck",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --mac pkg zip --universal --publish never",
+    "dist:win": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "42.0.0",
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "pt.teamduck.pointtele",
+    "productName": "TeamDuck Point Tele",
+    "files": [
+      "*.cjs",
+      "*.js",
+      "*.html",
+      "*.png"
+    ],
+    "mac": {
+      "target": [
+        "pkg",
+        "zip"
+      ],
+      "minimumSystemVersion": "12.0.0",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "O Point Tele usa a entrada de áudio escolhida para ler o timecode LTC dos backing tracks."
+      },
+      "icon": "icon.png"
+    },
+    "pkg": {
+      "installLocation": "/Applications",
+      "allowAnywhere": false
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico",
+      "artifactName": "TeamDuck_Point_Tele_Windows_${version}_${arch}_Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico"
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://teamduck.pt/downloads/point-tele/stable/"
+      }
+    ]
+  },
+  "author": "Team Duck · Developed by Rosas",
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  }
+}
