@@ -62,6 +62,26 @@ jobs:
           app.write_text("Palco", "Base", "Mais voz")
           assert app.pending[-1][-1] == "Mais voz"
           assert "Remote · Palco → Base" in app.chat.get("1.0", "end")
+          assert len(app.channels)==24
+          app.check_update = lambda *a: None
+          app.keywords.insert("1.0", "FOH")
+          root.update()
+          assert "FOH" in app.alert_terms
+          app.test_alert()
+          app.tick()
+          for size in ("1040x640", "1220x763", "1440x900"):
+              root.geometry(size)
+              root.update()
+              print(size, [(w.winfo_width(),w.winfo_height()) for w in (app.chat,app.alert_panel,app.keywords,app.vocab,app.channel_canvas)])
+              for widget in (app.vocab,app.keywords,app.chat,app.alert_panel,app.start_button,app.refresh_button,app.update_button,app.channel_selectors[0]):
+                  assert widget.winfo_ismapped() and widget.winfo_width()>35, str(widget)
+          app.acknowledge_alert()
+          app.open_matrix()
+          root.update()
+          app.open_gpi()
+          root.update()
+          app.remote.show(root)
+          root.update()
           root.destroy()
           PY
       - name: Package the app
@@ -113,14 +133,14 @@ jobs:
           if command -v SetFile >/dev/null; then SetFile -a C image; fi
           hdiutil create -size 512m -fs HFS+ -volname "Team Duck SHOUT" -srcfolder image -ov -format UDZO "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
           hdiutil verify "Team-Duck-SHOUT-${SHOUT_VERSION}-${CHIP}.dmg"
-      - name: Replace existing build 22 in place
+      - name: Replace existing build 23 in place
         env:
           GH_TOKEN: ${{ github.token }}
           CHIP: ${{ matrix.chip }}
         run: |
           set -eu
-          base="Team-Duck-SHOUT-1.0.2-$CHIP"
-          gh release download shout-v22 -p "$base.pkg"
+          base="Team-Duck-SHOUT-1.0.3-$CHIP"
+          gh release download shout-v23 -p "$base.pkg"
           installer -pkg "$base.pkg" -target CurrentUserHomeDirectory
           app="$HOME/Applications/Team Duck SHOUT.app"
           old=$(shasum "$app/Contents/MacOS/Team Duck SHOUT")
@@ -197,7 +217,5 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Version $version is already published."
           else
-            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT ${display}" --notes "Destaque: Chat escrito no Mac e no SHOUT Remote. Identifica quem escreve, envia para todos ou dirige o pedido à Base ou a outra pessoa no chat do grupo. Palavras-chave pessoais guardadas em cada navegador."
+            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target "$GITHUB_SHA"               --title "Team Duck SHOUT ${display}" --notes "Destaque: Nova vista geral inspirada no anúncio da Team Duck. Canais com medidores segmentados, chat em linhas de cor e alertas em destaque."
           fi
-
-

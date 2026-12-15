@@ -87,7 +87,10 @@ def matches(sentence, expression):
     return any(spoken[offset:offset+width] == configured for offset in range(len(spoken) - width + 1))
 
 
-class Shout:
+from console_ui import Console, face
+
+
+class Shout(Console):
     def __init__(self, root):
         self.root = root
         root.title(f"Team Duck SHOUT {VERSION}")
@@ -139,75 +142,8 @@ class Shout:
         self.channel_cards = []
         self.channel_color_buttons = []
         self.channel_count = tk.StringVar(value="0 canais ativos")
-        top = ttk.Frame(root, padding=(16, 10), style="Panel.TFrame")
-        top.pack(fill="x")
-        self.brand_logo = tk.PhotoImage(data=TEAM_DUCK_LOGO).subsample(2, 2)
-        root.iconphoto(True, self.brand_logo)
-        brand = ttk.Frame(top, style="Panel.TFrame")
-        brand.pack(side="left", padx=(0, 22))
-        ttk.Label(brand, image=self.brand_logo, style="Brand.TLabel").pack(side="left", padx=(0, 9))
-        identity = ttk.Frame(brand, style="Panel.TFrame")
-        identity.pack(side="left")
-        ttk.Label(identity, text="TEAM DUCK", style="Brand.TLabel").pack(anchor="w")
-        ttk.Label(identity, text="SHOUT", style="Heading.TLabel",
-                  font=("Helvetica", 25, "bold")).pack(anchor="w")
-        ttk.Label(identity, text=f"VERSÃO {VERSION}", style="Muted.TLabel").pack(anchor="w")
-        self.checking = self.manual_check = self.install_on_exit = False
-        self.update_button = ttk.Button(top, text="↻ Atualizar", style="Accent.TButton",
-                                        command=lambda: self.check_update(True))
-        self.update_button.pack(side="left", padx=(0, 10))
-        self.refresh_button = ttk.Button(top, text="Atualizar entradas", command=self.refresh)
-        self.refresh_button.pack(side="left")
-        self.start_button = ttk.Button(top, text="Iniciar", style="Accent.TButton", command=self.toggle)
-        self.start_button.pack(side="left")
-        patch_bar = ttk.Frame(root, padding=(16, 4), style="Panel.TFrame")
-        patch_bar.pack(fill="x")
-        ttk.Button(patch_bar, text="Limpar chat", command=self.clear).pack(side="right")
-        ttk.Button(patch_bar, text="Exportar chat", command=self.export).pack(side="right")
-        ttk.Button(patch_bar, text="Abrir patch", command=self.load_patch).pack(side="left", padx=(8, 0))
-        ttk.Button(patch_bar, text="Guardar patch", command=self.save_patch).pack(side="left")
-        ttk.Button(top, text="Matriz", command=self.open_matrix).pack(side="left", padx=(5, 0))
-        ttk.Button(top, text="GPI / Sinais", command=self.open_gpi).pack(side="left", padx=(5, 0))
-        ttk.Button(patch_bar, text="Guardar preset", command=self.save_preset).pack(side="left", padx=(8, 0))
-        ttk.Button(patch_bar, text="Carregar preset", command=self.load_preset).pack(side="left")
-        ttk.Label(patch_bar, textvariable=self.channel_count, style="Muted.TLabel").pack(side="left", padx=14)
-        self.status = tk.StringVar()
-        session_bar = ttk.Frame(root, padding=(12, 0, 12, 8))
-        session_bar.pack(fill="x")
-        ttk.Button(session_bar, text="Remote · Tablet", command=lambda: self.remote.show(root), style="Accent.TButton").pack(side="left", padx=(0, 10))
-        ttk.Label(session_bar, textvariable=self.status).pack(side="left", fill="x", expand=True)
-        ttk.Label(session_bar, text="Motor de voz").pack(side="left", padx=(10, 5))
-        self.model_selector = ttk.Combobox(session_bar, state="readonly", width=23,
-                                          values=list(RECOGNITION_MODELS))
-        self.model_selector.set("Precisão · Medium")
-        self.model_selector.pack(side="left")
-        main = ttk.Panedwindow(root, orient="horizontal")
-        main.pack(fill="both", expand=True, padx=12, pady=(0, 12))
-        inputs = ttk.Frame(main, padding=10)
-        inputs.configure(style="Panel.TFrame")
-        main.add(inputs, weight=0)
-        ttk.Label(inputs, text="Canais de entrada", style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(inputs, text="Escolhe a entrada de som em cada canal.").pack(anchor="w", pady=(0, 7))
-        canvas = tk.Canvas(inputs, width=400, highlightthickness=0, background="#22231f")
-        scroll = ttk.Scrollbar(inputs, command=canvas.yview)
-        scroll.pack(side="right", fill="y")
-        canvas.pack(side="left", fill="both", expand=True)
-        canvas.configure(yscrollcommand=scroll.set)
-        self.inputs = ttk.Frame(canvas, style="Panel.TFrame")
-        canvas.create_window((0, 0), window=self.inputs, anchor="nw")
-        self.inputs.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
-        center = ttk.Frame(main, padding=10, style="Panel.TFrame")
-        main.add(center, weight=1)
-        ttk.Label(center, text="Chat em direto", style="Heading.TLabel").pack(anchor="w", pady=(0, 9))
-        self.alert_panel = tk.Frame(center, background="#302a21", highlightthickness=5)
-        self.alert = tk.Label(self.alert_panel, background="#302a21", foreground="white",
-                              font=("Helvetica", 25, "bold"), wraplength=500,
-                              justify="left", padx=12, pady=14)
-        self.alert.pack(side="left", fill="both", expand=True)
-        self.mascot = tk.Label(self.alert_panel, background="#302a21", borderwidth=0)
-        self.load_mascots()
-        center.bind("<Configure>", lambda event: self.resize_alert(event.width))
-        writer = ttk.Frame(center)
+        center = self.console(root, TEAM_DUCK_LOGO, VERSION, RECOGNITION_MODELS)
+        writer = ttk.Frame(center, style="Panel.TFrame")
         writer.pack(side="bottom", fill="x", pady=(8, 0))
         writer.columnconfigure(1, weight=1)
         writer.columnconfigure(3, weight=1)
@@ -230,28 +166,10 @@ class Shout:
         chat_scroll.pack(side="right", fill="y")
         self.chat = tk.Text(center, bg="#181916", fg="#f2eee4", state="disabled", wrap="word",
                             relief="flat", highlightthickness=1, highlightbackground="#45443c",
-                            padx=12, pady=12, font=("Helvetica", 16),
+                            padx=12, pady=12, width=12, height=2, font=face(16),
                             yscrollcommand=chat_scroll.set)
         self.chat.pack(fill="both", expand=True)
         chat_scroll.configure(command=self.chat.yview)
-        right = ttk.Frame(main, padding=10)
-        right.configure(style="Panel.TFrame")
-        main.add(right, weight=0)
-        ttk.Label(right, text="Alertas", style="Heading.TLabel").pack(anchor="w", pady=(0, 7))
-        ttk.Label(right, text="Palavras e expressões").pack(anchor="w")
-        ttk.Label(right, text="Uma por linha. Usa | para variantes.").pack(anchor="w")
-        self.keywords = tk.Text(right, width=27, height=10, padx=8, pady=8, **self.editor_colors)
-        self.keywords.pack(fill="both", expand=True)
-        self.keywords.bind("<<Modified>>", self.update_alert_terms)
-        self.keywords.edit_modified(False)
-        alert_controls = ttk.Frame(right, style="Panel.TFrame")
-        alert_controls.pack(fill="x", pady=(5, 0))
-        ttk.Button(alert_controls, text="Testar alerta", command=self.test_alert).pack(side="left")
-        ttk.Button(alert_controls, text="Confirmar", command=self.acknowledge_alert).pack(side="left", padx=(5, 0))
-        ttk.Checkbutton(right, text="Animar anões nos alertas", variable=self.animations).pack(anchor="w", pady=(5, 0))
-        ttk.Label(right, text="Vocabulário técnico para o reconhecimento\nUma expressão por linha. Edição em direto.").pack(anchor="w", pady=(12, 0))
-        self.vocab = tk.Text(right, width=27, height=6, padx=8, pady=8, **self.editor_colors)
-        self.vocab.pack(fill="x")
         self.vocab.insert("1.0", "\n".join(LIVE_SOUND_TERMS))
         self.vocab.bind("<<Modified>>", self.update_vocab_terms)
         self.update_vocab_terms()
@@ -263,8 +181,6 @@ class Shout:
         if sys.platform == "darwin":
             self.root.createcommand("::tk::mac::Quit", self.request_exit)
         self.tick()
-        ttk.Label(root, text="Developed by Rosas", style="Muted.TLabel").pack(anchor="e", padx=16, pady=(0, 8))
-        self.root.after(1500, self.check_update)
 
     def load_mascots(self):
         for name, image_data in MASCOTS:
@@ -272,7 +188,7 @@ class Shout:
 
     def resize_alert(self, width):
         reserved = 151 if self.mascot.winfo_manager() else 0
-        self.alert.configure(wraplength=max(120, width - reserved - 42))
+        self.alert.configure(wraplength=max(120, width - reserved - 68))
 
     def show_mascot(self):
         self.mascot.place_forget()
@@ -282,7 +198,7 @@ class Shout:
             self.mascot.configure(image=self.last_mascot[1])
             self.mascot.place(relx=1, rely=.5, x=-14, anchor="e")
             self.alert.configure(padx=12)
-            self.alert.pack_configure(padx=(0, 145), ipady=28)
+            self.alert.pack_configure(padx=(0, 145), ipady=22)
         else:
             self.alert.pack_configure(padx=0, ipady=0)
         self.resize_alert(self.alert_panel.master.winfo_width())
@@ -378,34 +294,7 @@ class Shout:
             enabled = tk.BooleanVar(value=idx == 0 and bool(default))
             name = tk.StringVar(value="Técnico de Monitores" if idx == 0 else f"Canal {idx+1}")
             color = tk.StringVar(value=colors[idx])
-            card = tk.Frame(self.inputs, background="#22231f", highlightthickness=1,
-                            highlightbackground="#45443c")
-            card.pack(fill="x", padx=(0, 7), pady=(0, 6))
-            row = ttk.Frame(card, padding=(7, 7), style="Panel.TFrame")
-            row.pack(fill="x")
-            row.columnconfigure(1, weight=1)
-            self.channel_cards.append(card)
-            ttk.Label(row, text=f"{idx+1:02d}", style="Brand.TLabel").grid(row=0, column=0, padx=(0, 5))
-            ttk.Entry(row, textvariable=name, width=20).grid(row=0, column=1, sticky="ew")
-            button = tk.Button(row, text="●", foreground=color.get(), background="#22231f")
-            button.configure(command=lambda c=color, b=button: self.pick_color(c, b))
-            button.grid(row=0, column=2, padx=4)
-            control = ttk.Button(row, width=8, command=lambda index=idx: self.toggle_channel(index))
-            control.grid(row=0, column=3)
-            selector = ttk.Combobox(row, state="readonly", width=32, values=list(self.input_options))
-            selector.grid(row=1, column=1, columnspan=3, sticky="ew", pady=(3, 2))
-            selector.bind("<<ComboboxSelected>>", lambda _, index=idx: self.assign_channel(index))
-            if idx == 0:
-                selector.set(default)
-            self.channels.append((enabled, name, color))
-            self.channel_buttons.append(control)
-            self.channel_color_buttons.append(button)
-            self.channel_selectors.append(selector)
-            meter = ttk.Progressbar(row, maximum=60, style="Signal.Horizontal.TProgressbar")
-            meter.grid(row=2, column=1, columnspan=2, sticky="ew", pady=(2, 1))
-            level = ttk.Label(row, text="—", width=8, anchor="e")
-            level.grid(row=2, column=3, sticky="e")
-            self.meters.append((meter, level))
+            self.channel_row(idx,enabled,name,color,default)
 
     def assign_channel(self, index):
         self.matrix_undo = None
@@ -432,12 +321,13 @@ class Shout:
             border = "#bc9e67" if active else "#45443c"
             self.channel_cards[index].configure(highlightbackground=border, highlightcolor=border)
             button.configure(text="Retirar" if active else "Adicionar",
-                             style="Accent.TButton" if active else "TButton",
+                             style="Small.TButton",
                              state="disabled" if self.routing_locked.get() else "normal")
             if active:
                 selected.append((index, *route))
         self.active_routes = tuple(selected)
         self.channel_count.set(f"{len(selected)} de 24 canais ativos")
+        self.indicators()
         self.update_matrix()
 
     def open_matrix(self):
@@ -886,9 +776,15 @@ class Shout:
     def render_chat(self, clock, label, color, sentence):
         follow = self.chat.yview()[1] >= .98
         self.chat.configure(state="normal")
-        self.chat.tag_configure(color, foreground=color)
-        self.chat.insert("end", f"{clock}  {label}\n", color)
-        self.chat.insert("end", f"{sentence}\n\n")
+        self.chat.tag_configure("row", background="#262724", lmargin1=9, lmargin2=9,
+                                rmargin=10, spacing1=10, spacing3=10)
+        self.chat.tag_configure("clock", foreground="#bbb9b0", font=face(12))
+        self.chat.tag_configure(color, foreground=color, font=face(14, True))
+        self.chat.tag_configure("gap", font=face(6))
+        self.chat.insert("end", f"{clock}   ", ("row", "clock"))
+        self.chat.insert("end", f"{label}    ", ("row",color))
+        self.chat.insert("end", f"·   {sentence}\n", ("row",))
+        self.chat.insert("end", "\n", ("gap",))
         self.chat.configure(state="disabled")
         if follow:
             self.chat.see("end")
@@ -1213,11 +1109,14 @@ class Shout:
                     if self.exit_choice is not None:
                         return
         now = time.monotonic()
+        self.indicators()
         self.update_meters(now)
         if now >= self.alert_until:
             if self.pending:
                 label, color, sentence = self.pending.pop(0)
-                self.alert.configure(text=f"{label}\n{sentence}", foreground=color)
+                self.alert_from.configure(text=time.strftime("%H:%M") + "   ·   " + label.upper())
+                self.alert.configure(font=face(25 if len(sentence)<42 else 18,True),
+                                     text=sentence if len(sentence)<=120 else sentence[:117]+"…")
                 self.alert_panel.pack(before=self.chat, fill="x", pady=(0, 8))
                 self.show_mascot()
                 self.alert_started = now
@@ -1243,9 +1142,8 @@ class Shout:
                 self.clip_until[index] = now + 1
             clipping = active and self.clip_until.get(index, 0) > now
             db = max(-60, 20 * math.log10(max(peak, .001)))
-            meter.configure(value=db+60, style="Clip.Horizontal.TProgressbar" if clipping
-                            else "Signal.Horizontal.TProgressbar")
-            label.configure(text="CLIP" if clipping else f"{db:.0f} dBFS" if peak else "—")
+            meter.display(db+60, clipping)
+            label.configure(text="CLIP" if clipping else f"{db:.1f} dBFS" if peak else "—", fg="#ff917f" if clipping else "#c9c7bc")
 
     def settings_data(self):
         return {"patch": self.patch_data(), "animations": self.animations.get(),
@@ -1607,4 +1505,5 @@ if __name__ == "__main__":
             install_update(app.prepared_update)
         except OSError as error:
             print(f"Não foi possível instalar a atualização: {error}", file=sys.stderr)
+
 
