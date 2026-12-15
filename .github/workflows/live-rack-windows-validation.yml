@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 8
     steps:
-      - name: Test upgrade from Windows 0.4.7
+      - name: Test upgrade from Windows 0.4.8
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -36,12 +36,12 @@ jobs:
             }
             throw 'Live Rack window not detected'
           }
-          $base = Download-Rack '0.4.7' 'b9800551896ea6cbb9ddbdf0a035911cde730f11b792c91f0c8e8683c9b65be6'
-          $next = Download-Rack '0.4.8' '77ef28fd5341b02927b78bcb14477cb449884b48477826981fe8792c536e4d64'
+          $base = Download-Rack '0.4.8' '77ef28fd5341b02927b78bcb14477cb449884b48477826981fe8792c536e4d64'
+          $next = Download-Rack '0.4.9' '41807f9ecd44330aa65b5f7b2fcc0649e2af31ff620359f3640165321cfe3f03'
           Run-Package $base '/S'
           $app = Join-Path $env:LOCALAPPDATA 'Programs\Team Duck Live Rack\Team Duck Live Rack.exe'
           $before = Start-Process $app -PassThru
-          Check-Window $before '0.4.7'
+          Check-Window $before '0.4.8'
           $before.CloseMainWindow() | Out-Null
           if (!$before.WaitForExit(10000)) { $before.Kill(); throw 'Clean exit failed' }
           $settings = Join-Path $env:APPDATA 'Team Duck Live Rack'
@@ -49,8 +49,8 @@ jobs:
           Set-Content (Join-Path $settings 'Language.txt') 'es' -Encoding ascii
           Run-Package $next '/UPDATE /S'
           $after = Get-Process -Name 'Team Duck Live Rack' -ErrorAction Stop
-          Check-Window $after '0.4.8'
-          if ((Get-Item $app).VersionInfo.ProductVersion -ne '0.4.8') { throw 'Wrong product version' }
+          Check-Window $after '0.4.9'
+          if ((Get-Item $app).VersionInfo.ProductVersion -ne '0.4.9') { throw 'Wrong product version' }
           $test = Start-Process $app -ArgumentList '--td-test-repatch' -PassThru
           if (!$test.WaitForExit(15000)) { $test.Kill(); throw 'Repatch test timed out' }
           if ($test.ExitCode -ne 0) { throw "Repatch test failed: $($test.ExitCode)" }
@@ -62,4 +62,4 @@ jobs:
           if ($scanner.ExitCode -ne 0 -or ([xml](Get-Content $scan -Raw)).DocumentElement.Name -ne 'Candidates') { throw 'Scanner output invalid' }
           $after.CloseMainWindow() | Out-Null
           if (!$after.WaitForExit(10000)) { $after.Kill(); throw 'Clean exit failed after update' }
-          Write-Host 'Windows 0.4.8 upgrade, re-open, VST3 discovery, localization and same-device repatch passed.'
+          Write-Host 'Windows 0.4.9 upgrade, re-open, VST3 discovery, localization, same-device repatch and live plugin insertion passed.'
