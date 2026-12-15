@@ -1,22 +1,31 @@
 (()=>{
-const CAL_SCOPE='openid email profile https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.readonly';
-const RETURN_KEY='teamduck-google-link-return';
-const TOKEN_KEY='teamduck-google-provider-token';
-const REFRESH_KEY='teamduck-google-provider-refresh-token';
-const CANONICAL_ORIGIN='https://rosas-sound-eng-oficialrrmanagement-1190s-projects.vercel.app';
-function q(id){return document.getElementById(id)}
-function safeReturnUrl(){const u=new URL(location.href);u.hash='';u.search='';return u.origin+u.pathname}
-function canonicalReturnUrl(){return CANONICAL_ORIGIN+(location.pathname||'/')}
-function rememberProviderTokens(session){if(session?.provider_token)sessionStorage.setItem(TOKEN_KEY,session.provider_token);if(session?.provider_refresh_token)sessionStorage.setItem(REFRESH_KEY,session.provider_refresh_token)}
-function providerSession(session){const access=session?.provider_token||sessionStorage.getItem(TOKEN_KEY);const refresh=session?.provider_refresh_token||sessionStorage.getItem(REFRESH_KEY);return access?{...session,provider_token:access,provider_refresh_token:refresh||null}:session}
-async function status(){try{const {data:{user}}=await sb.auth.getUser();if(!user)return false;const r=await sb.from('calendar_connections').select('google_account_email,sync_enabled,gmail_send_enabled').eq('user_id',user.id).eq('provider','google').maybeSingle();const b=q('googleCalendarBtn');if(!b)return !!r.data?.sync_enabled;if(r.data?.sync_enabled){b.textContent='Calendar ✓';b.dataset.connected='1';b.title=`Google Calendar ligado${r.data.google_account_email?' · '+r.data.google_account_email:''}`}else{b.textContent='Google Calendar (opcional)';b.dataset.connected='0';b.title='Liga o teu Google Calendar a esta conta Team Duck'}return !!r.data?.sync_enabled}catch(_){return false}}
-async function saveProviderTokens(rawSession,{quiet=false}={}){const session=providerSession(rawSession);if(!session?.provider_token)return false;const r=await sb.functions.invoke('save-google-connection',{body:{access_token:session.provider_token,refresh_token:session.provider_refresh_token||null}});if(r.error||!r.data?.ok){if(!quiet)toast('Não foi possível concluir a ligação Google.');return false}sessionStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem(REFRESH_KEY);if(r.data.calendar){toast('Google Calendar ligado.');await status();return true}if(!quiet)toast('A conta Google foi ligada, mas falta autorização do Calendar.');return false}
-async function connect(){try{const {data:{user}}=await sb.auth.getUser();if(!user)return toast('Inicia sessão primeiro.');sessionStorage.setItem(RETURN_KEY,safeReturnUrl());sessionStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem(REFRESH_KEY);const redirectTo=canonicalReturnUrl()+'?google_link=calendar';const {data,error}=await sb.auth.signInWithOAuth({provider:'google',options:{scopes:CAL_SCOPE,redirectTo,skipBrowserRedirect:true,queryParams:{access_type:'offline',prompt:'consent',include_granted_scopes:'true'}}});if(error)throw error;if(data?.url)location.assign(data.url);else throw new Error('URL de autorização Google em falta')}catch(e){toast('Não foi possível abrir a ligação Google: '+String(e?.message||e||''))}}
-async function handleReturn(){const params=new URLSearchParams(location.search);const returning=params.get('google_link')==='calendar';let {data:{session}}=await sb.auth.getSession();rememberProviderTokens(session);if(returning){for(let i=0;i<20&&!providerSession(session)?.provider_token;i++){await new Promise(r=>setTimeout(r,300));const x=await sb.auth.getSession();session=x.data.session;rememberProviderTokens(session)}const saved=await saveProviderTokens(session,{quiet:false});if(!saved&&!providerSession(session)?.provider_token)toast('A autorização Google regressou sem token do Calendar. Tenta ligar novamente.');params.delete('google_link');const clean=location.pathname+(params.toString()?'?'+params.toString():'');history.replaceState({},'',clean)}else if(providerSession(session)?.provider_token){await saveProviderTokens(session,{quiet:true})}}
-function loadSyncScript(){if(q('googleCalendarSyncScript'))return;const s=document.createElement('script');s.id='googleCalendarSyncScript';s.src='google-calendar-sync.js?v=20260826-forceoauth';document.body.appendChild(s)}
-function inject(){const nav=q('nav');if(!nav)return;let b=q('googleCalendarBtn');if(!b){b=document.createElement('button');b.id='googleCalendarBtn';b.type='button';b.className='google-calendar-btn';b.textContent='Google Calendar (opcional)';b.onclick=()=>{if(b.dataset.connected==='1'&&window.TeamDuckGoogleCalendarSync?.open)return window.TeamDuckGoogleCalendarSync.open();connect()}}if(b.parentElement!==nav)nav.appendChild(b);status()}
-function style(){if(q('googleCalendarStyle'))return;const s=document.createElement('style');s.id='googleCalendarStyle';s.textContent=`#googleCalendarBtn{margin-left:18px!important;border-color:rgba(134,229,74,.22)!important;color:#eef7ef!important;white-space:normal!important;line-height:1.1!important;flex:0 0 auto!important}#googleCalendarBtn:before{content:'▣';font-size:13px;margin-right:7px;color:#86e54a}@media(max-width:600px){#googleCalendarBtn{margin-left:14px!important;min-width:118px!important;padding:10px 12px!important;font-size:12px!important}}`;document.head.appendChild(s)}
-window.TeamDuckGoogleConnect={connect,status};
-sb.auth.onAuthStateChange((event,session)=>{rememberProviderTokens(session);if(session?.provider_token)setTimeout(()=>saveProviderTokens(session,{quiet:true}),0);setTimeout(()=>{style();loadSyncScript();inject();status()},50)});
-addEventListener('load',async()=>{style();loadSyncScript();inject();await handleReturn();setTimeout(()=>{inject();status()},500)});
+'use strict';
+// Compatibility for devices with a cached HTML page: the old Google menu
+// now opens the device calendar dialog, without OAuth or automatic sync.
+if(window.TeamDuckLegacyCalendarRedirect){window.TeamDuckLegacyCalendarRedirect.prepare().catch(()=>{});return;}
+let pending=null;
+function removeOld(){
+ const b=document.getElementById('googleCalendarBtn');if(b)b.remove();
+ const d=document.getElementById('googleCalendarSyncDialog');if(d){if(d.open&&typeof d.close==='function')d.close();d.remove();}
+}
+function prepare(){
+ removeOld();
+ if(window.TeamDuckDevices?.open)return Promise.resolve(window.TeamDuckDevices);
+ if(pending)return pending;
+ pending=new Promise((resolve,reject)=>{
+  const finish=()=>window.TeamDuckDevices?.open?resolve(window.TeamDuckDevices):reject(Error('Não foi possível carregar a ligação de agendas.'));
+  const s=document.createElement('script');s.id='tdCalendarCompatibilityScript';s.src='/technical-device.js?v=20261215-calendar-unified3';s.async=true;
+  s.onload=finish;s.onerror=()=>reject(Error('Não foi possível carregar a ligação de agendas.'));document.head.appendChild(s);
+ }).finally(()=>{pending=null;});
+ return pending;
+}
+async function open(){try{const api=await prepare();return api.open();}catch(e){if(typeof toast==='function')toast(e.message);else alert('Fecha e volta a abrir a Team Duck Technical para atualizar a agenda.');}}
+window.TeamDuckLegacyCalendarRedirect={prepare};
+window.TeamDuckGoogleConnect={connect:open,status:async()=>false};
+window.TeamDuckGoogleCalendarSync={open,syncNow:async()=>false};
+function start(){
+ removeOld();const nav=document.getElementById('nav');if(nav)new MutationObserver(removeOld).observe(nav,{childList:true});
+ prepare().catch(()=>{});
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();
