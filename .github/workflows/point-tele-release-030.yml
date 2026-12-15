@@ -1,0 +1,26 @@
+name: Publish Point Tele 0.3.0 installers
+on:
+  push:
+    branches: [point-tele/remote-0.3.0]
+    paths: [.github/workflows/point-tele-release-030.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49497971450
+          github-token: ${{ github.token }}
+          pattern: TeamDuck-Point-Tele-*-0.3.0
+          merge-multiple: true
+      - name: Publish the verified build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mv 'TeamDuck Point Tele-0.3.0-universal.pkg' TeamDuck_Point_Tele_macOS_0.3.0_Universal.pkg
+          gh release create point-tele-v0.3.0 --target aa9d348094122532dc00f016d97fe17bd7a2b36c --latest=false --title 'TeamDuck Point Tele 0.3.0' --notes 'Vista e controlo remoto na rede local. Instaladores para macOS Intel e Apple Silicon e Windows x64.' TeamDuck_Point_Tele_macOS_0.3.0_Universal.pkg TeamDuck_Point_Tele_Windows_0.3.0_x64_Setup.exe
