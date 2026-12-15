@@ -1,0 +1,85 @@
+name: Point Tele macOS package
+on:
+  push:
+    branches: [point-tele/macos-0.2.0]
+    paths: [.github/workflows/point-tele-macos.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Restore Point Tele source
+        run: |
+          mkdir -p point-tele-build
+          cat point-tele-source/part-* | base64 -D > "$RUNNER_TEMP/point-tele.zip"
+          unzip -q "$RUNNER_TEMP/point-tele.zip" -d point-tele-build
+      - name: Build universal macOS installer
+        working-directory: point-tele-build
+        run: |
+          npm ci
+          npm run dist
+      - name: Verify and install package
+        working-directory: point-tele-build
+        run: |
+          pkg=$(find dist -maxdepth 1 -name '*.pkg' -print -quit)
+          test -n "$pkg"
+          pkgutil --payload-files "$pkg" | grep -F 'TeamDuck Point Tele.app/Contents/Resources/app.asar'
+          sudo installer -pkg "$pkg" -target /
+          binary='/Applications/TeamDuck Point Tele.app/Contents/MacOS/TeamDuck Point Tele'
+          test -x "$binary"
+          lipo -verify_arch x86_64 arm64 "$binary"
+          shasum -a 256 "$pkg"
+      - name: Smoke-test app launch
+        run: |
+          open -na '/Applications/TeamDuck Point Tele.app' --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const debug = 'http://127.0.0.1:9222/json/list';
+          let page;
+          for (let attempt=0; attempt<30 && !page; attempt++) {
+            try {
+              page = (await (await fetch(debug)).json()).find(p => p.type === 'page' && p.url.includes('index.html'));
+            } catch {}
+            if (!page) await new Promise(resolve => setTimeout(resolve,1000));
+          }
+          assert.ok(page, 'Point Tele operator window did not launch');
+          const ws = new WebSocket(page.webSocketDebuggerUrl);
+          await new Promise((resolve,reject) => {
+            ws.addEventListener('open',resolve,{once:true});
+            ws.addEventListener('error',reject,{once:true});
+          });
+          const reply = new Promise((resolve,reject) => {
+            const timer = setTimeout(()=>reject(new Error('DevTools timeout')),5000);
+            ws.addEventListener('message',({data}) => {
+              const message = JSON.parse(data);
+              if (message.id !== 1) return;
+              clearTimeout(timer);
+              resolve(message.result);
+            });
+          });
+          ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{
+            expression:'({ title: document.title, update: !!document.querySelector("#updates"), stage: !!window.pointTele?.openStage })',
+            returnByValue:true
+          }}));
+          const result = await reply;
+          ws.close();
+          assert.match(result.result.value.title,/Point Tele/);
+          assert.equal(result.result.value.update,true);
+          assert.equal(result.result.value.stage,true);
+          console.log('Point Tele launched with its operator screen and Electron bridge.');
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TeamDuck-Point-Tele-macOS-0.2.0
+          path: point-tele-build/dist/*.pkg
+          if-no-files-found: warn
