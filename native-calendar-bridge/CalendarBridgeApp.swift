@@ -292,6 +292,22 @@ struct SavedAssociation: Codable {
         }
         message="Sincronização para a Team Duck: \(completed) alterações · \(review) por rever · \(errors) erros. Nenhuma escrita automática na agenda original."
     }
+    func linkCandidate(_ row:Proposal, candidate:RemoteEvent) async {
+        guard !busy else{return};busy=true;defer{busy=false}
+        do{
+            let(a,c,client)=try checkedContext(),(local,remote,i)=try await snapshot(a,c,client)
+            guard let l=row.local,let fresh=local.first(where:{$0.key==l.key}),fresh.schedule.fingerprint==l.schedule.fingerprint,
+                  let r=remote.first(where:{$0.href==candidate.href}),r.etag==candidate.etag,
+                  !associations[i].links.values.contains(where:{$0.href==r.href}) else {throw BridgeError("A correspondência mudou entretanto. Atualiza antes de associar.")}
+            guard r.schedule.sameDay(fresh.schedule) else{throw BridgeError("Datas em dias diferentes: revê a associação manualmente.")}
+            let href=try await client.write(fresh,artist:a,existing:r)
+            let current=try await client.events(in:a,start:startDate,end:endDate)
+            guard let updated=current.first(where:{$0.href==href}) else {throw BridgeError("O trabalho foi alterado mas a confirmação da ligação ficou pendente. Atualiza a comparação.")}
+            record(fresh,updated,index:i)
+            rows=planSync(local:local,remote:current,links:associations[i].links)
+            message="Data associada e alinhada na Team Duck. O calendário original não foi alterado."
+        }catch{message=error.localizedDescription}
+    }
     func apply(_ row:Proposal, useOriginal:Bool?=nil) async {
         guard !busy else{return};busy=true;defer{busy=false}
         do {
@@ -350,6 +366,7 @@ struct BridgeView: View {
     @State private var manual=false
     @State private var pending:Proposal?
     @State private var direction:Bool?
+    @State private var pendingCandidate:RemoteEvent?
     @State private var confirmImport=false
     @State private var confirmForget=false
     @State private var confirmAuto=false
@@ -436,15 +453,15 @@ struct BridgeView: View {
             Button("Importar \(model.newCount) datas"){Task{await model.importNew()}}
         } message:{Text("Serão criados apenas trabalhos em falta na Team Duck. Não serão modificadas nem eliminadas datas no calendário original.")}
         .alert("Confirmar alteração",isPresented:$showConfirmation){
-            Button("Cancelar",role:.cancel){pending=nil;direction=nil}
-            Button("Confirmar"){if let row=pending{let use=direction;pending=nil;direction=nil;Task{await model.apply(row,useOriginal:use)}}}
+            Button("Cancelar",role:.cancel){pending=nil;direction=nil;pendingCandidate=nil}
+            Button("Confirmar"){if let row=pending{let use=direction,candidate=pendingCandidate;pending=nil;direction=nil;pendingCandidate=nil;Task{if let candidate{await model.linkCandidate(row,candidate:candidate)}else{await model.apply(row,useOriginal:use)}}}}
         } message: {
             if let row=pending {
-                Text(row.message+"\n\n"+(row.action == .updateOriginal || row.action == .addOriginal || direction == false ? "A alteração será feita diretamente no calendário original. Se for partilhado, os outros participantes poderão vê-la; um convite poderá ser atualizado." : "Apenas a Team Duck será alterada. O calendário original permanece intacto."))
+                Text((pendingCandidate != nil ? "Associar ao trabalho escolhido e atualizar as horas na Team Duck com a data original." : row.message)+"\n\n"+(row.action == .updateOriginal || row.action == .addOriginal || direction == false ? "A alteração será feita diretamente no calendário original. Se for partilhado, os outros participantes poderão vê-la; um convite poderá ser atualizado." : "Apenas a Team Duck será alterada. O calendário original permanece intacto."))
             }
         }
     }
-    private func prompt(_ row:Proposal,direction useOriginal:Bool?=nil){pending=row;direction=useOriginal;showConfirmation=true}
+    private func prompt(_ row:Proposal,direction useOriginal:Bool?=nil){pending=row;direction=useOriginal;pendingCandidate=nil;showConfirmation=true}
     @ViewBuilder private func rowView(_ row:Proposal)->some View {
         HStack(alignment:.center,spacing:10){
             VStack(alignment:.leading,spacing:4){
@@ -454,6 +471,15 @@ struct BridgeView: View {
                 Text(row.message).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
+            if !row.candidates.isEmpty {
+                Menu("Associar existente"){
+                    ForEach(row.candidates){r in
+                        Button(r.schedule.start.formatted(date:.abbreviated,time:.shortened)+" · "+r.schedule.location){
+                            pending=row;direction=true;pendingCandidate=r;showConfirmation=true
+                        }
+                    }
+                }
+            }
             if row.action == .linkExisting { Button("Associar"){Task{await model.apply(row)}} }
             else if row.action == .importNew {Button("Importar"){prompt(row)}}
             else if row.action == .importDistinct {Button("Data distinta"){prompt(row)}}

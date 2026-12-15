@@ -76,6 +76,7 @@ struct Proposal: Identifiable {
     let local: LocalItem?
     let remote: RemoteEvent?
     let message: String
+    var candidates: [RemoteEvent] = []
     var id: String { (local?.key ?? remote?.href ?? message) + "|" + action.rawValue }
     var schedule: Schedule? { local?.schedule ?? remote?.schedule }
 }
@@ -110,20 +111,20 @@ func planSync(local: [LocalItem], remote: [RemoteEvent], links: [String: EventLi
             continue
         }
         let stable = remote.filter { $0.uid == l.uid && !used.contains($0.href) }
-        let exact = remote.filter { $0.schedule.timeMatches(l.schedule) && !used.contains($0.href) }
+        let exact = remote.filter { $0.schedule.timeMatches(l.schedule) && ($0.schedule.location.isEmpty || l.schedule.location.isEmpty || $0.schedule.location.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(l.schedule.location.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame) && !used.contains($0.href) }
         let match = stable.count == 1 ? stable : exact
         if match.count == 1 {
             let r = match[0]; used.insert(r.href)
-            if r.schedule.timeMatches(l.schedule) {
+            if r.schedule.timeMatches(l.schedule) && (r.schedule.location.isEmpty || l.schedule.location.isEmpty || r.schedule.location.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(l.schedule.location.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame) {
                 rows.append(Proposal(action: .linkExisting, local: l, remote: r, message: "Data já existente: associar sem duplicar."))
             } else {
                 rows.append(Proposal(action: .conflict, local: l, remote: r, message: "Identificador conhecido com horas diferentes. Rever os dois lados."))
             }
         } else if match.count > 1 {
-            rows.append(Proposal(action: .conflict, local: l, remote: nil, message: "Mais de uma data coincide; escolher manualmente antes de ligar."))
+            rows.append(Proposal(action: .conflict, local: l, remote: nil, message: "Mais de uma data coincide; escolher manualmente antes de ligar.", candidates:match))
             match.forEach { used.insert($0.href) }
         } else if remote.contains(where: { $0.schedule.sameDay(l.schedule) }) {
-            rows.append(Proposal(action: .importDistinct, local: l, remote: nil, message: "Já existe trabalho neste dia. Importar apenas se for outra data/trabalho."))
+            rows.append(Proposal(action: .importDistinct, local: l, remote: nil, message: "Já existe trabalho neste dia. Associa ao trabalho correto ou importa apenas se for uma data distinta.", candidates:remote.filter{$0.schedule.sameDay(l.schedule) && !used.contains($0.href)}))
         } else {
             rows.append(Proposal(action: .importNew, local: l, remote: nil, message: "Nova data da agenda original → Team Duck"))
         }

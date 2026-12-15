@@ -20,7 +20,7 @@ import Foundation
         check(planSync(local:[modified],remote:[twice],links:["a":link]).first?.action == .conflict,"both changed conflict")
         check(planSync(local:[],remote:[remote],links:["a":link]).first?.action == .unavailable,"deleted original is not recreated/deleted")
         check(planSync(local:[local],remote:[],links:["a":link]).first?.action == .unavailable,"deleted app is not recreated/deleted")
-        check(planSync(local:[modified],remote:[remote],links:[:]).contains{$0.action == .importDistinct},"same day ambiguity")
+        check(planSync(local:[modified],remote:[remote],links:[:]).contains{$0.action == .importDistinct && $0.candidates.count == 1},"same day ambiguity with existing candidate")
         let escaped=Schedule(start:start,end:end,location:"Porto, teatro; linha\n2\\",allDay:false)
         var record=DAVResponseParser.Record();record.href="/work.ics";record.tag="\"test\"";record.calendarData=makeICS(uid:"test",title:"Artista",schedule:escaped)
         let parsed=try parseRemote(record)
