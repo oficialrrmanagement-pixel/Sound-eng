@@ -1,0 +1,28 @@
+name: Publish Point Tele 0.4.0 validated downloads
+on:
+  push:
+    branches: [point-tele/update-0.4.0]
+    paths: [.github/workflows/point-tele-publish-base.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49509946821
+          github-token: ${{ github.token }}
+          name: TeamDuck-Point-Tele-Windows-0.4.0
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49512299008
+          github-token: ${{ github.token }}
+          name: TeamDuck-Point-Tele-macOS-0.4.0-verified
+      - name: Publish verified packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create point-tele-v0.4.0 --target 10213a17bc9afcc248a68a6a5fa17a84c7819c03 --latest=false --title 'TeamDuck Point Tele 0.4.0' --notes 'Sessões por banda, português, inglês e espanhol, e versão-base para atualizações na aplicação.' TeamDuck_Point_Tele_macOS_0.4.0_Universal.pkg TeamDuck_Point_Tele_macOS_0.4.0_Universal.dmg TeamDuck_Point_Tele_Windows_0.4.0_x64_Setup.exe TeamDuck_Point_Tele_Windows_0.4.0_x64_Setup.exe.blockmap latest.yml
