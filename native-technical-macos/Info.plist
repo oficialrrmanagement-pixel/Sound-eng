@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Team Duck Technical</string>
+	<key>CFBundleExecutable</key>
+	<string>TeamDuckTechnical</string>
+	<key>CFBundleIconFile</key>
+	<string>TeamDuckTechnical.icns</string>
+	<key>CFBundleIdentifier</key>
+	<string>pt.teamduck.technical.native</string>
+	<key>CFBundleName</key>
+	<string>Team Duck Technical</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Comparar eventos dos calendários selecionados com a Team Duck Technical. Cada alteração ao calendário original exige confirmação.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Associar apenas os calendários que escolheres aos artistas Team Duck. Nenhuma data será eliminada.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>

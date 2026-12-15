@@ -1,0 +1,25 @@
+name: Team Duck Technical native macOS
+on:
+  push:
+    branches: [native-technical-macos]
+    paths:
+      - 'native-technical-macos/**'
+      - '.github/workflows/native-technical-macos.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test, build and launch universal native beta
+        run: bash native-technical-macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Team-Duck-Technical-1.0.0-macOS-beta
+          path: |
+            native-technical-macos/build/Team-Duck-Technical-1.0.0-macOS-beta.dmg
+            native-technical-macos/build/Team-Duck-Technical-1.0.0-macOS-beta.zip
+          retention-days: 14
