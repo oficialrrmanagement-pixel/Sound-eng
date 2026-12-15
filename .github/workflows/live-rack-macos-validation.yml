@@ -18,7 +18,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
-      - name: Validate upgrade to 0.4.4 on macOS
+      - name: Validate upgrade to 0.4.6 on macOS
         shell: bash
         run: |
           set -euo pipefail
@@ -28,9 +28,9 @@ jobs:
           mkdir -p "$work"
           storage=https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public
           curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.4.2_Universal.zip" -o "$work/base.zip"
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.4.4_Universal.zip" -o "$work/update.zip"
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.4.6_Universal.zip" -o "$work/update.zip"
           echo "14c4144c93011dc14df84c54ba724656cd1d16cb558784df929017b3a1830061  $work/base.zip" | shasum -a 256 -c
-          echo "fa2bbf29a4f3345f4c8d01616d03d9ad033283907bda1f2fe7e36240b73bff29  $work/update.zip" | shasum -a 256 -c
+          echo "4d423ee67da10de02ae35c794a4b1c90c0791a7d971cb965fbbaf94680c55c26  $work/update.zip" | shasum -a 256 -c
           /usr/bin/ditto -x -k "$work/base.zip" "$work/base"
           app="/Applications/Team Duck Live Rack.app"
           test ! -e "$app"
@@ -52,7 +52,7 @@ jobs:
           end = binary.index(b"\0", start)
           pathlib.Path(sys.argv[2]).write_bytes(binary[start:end])
           PY
-          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.4.4 fa2bbf29a4f3345f4c8d01616d03d9ad033283907bda1f2fe7e36240b73bff29 0 "$report"
+          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.4.6 4d423ee67da10de02ae35c794a4b1c90c0791a7d971cb965fbbaf94680c55c26 0 "$report"
           test "$(head -1 "$stage/result.txt")" = OK
           printf '%s\n%s\n' 0.4.2 "$stage/launch.ok" > "$request"
           /usr/bin/open -n "$app"
@@ -63,15 +63,15 @@ jobs:
           [[ "$old_pid" =~ ^[0-9]+$ ]]
           rm "$stage/launch.ok"
           kill -TERM "$old_pid"
-          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.4.4 "" "$old_pid" "$report"
-          test "$(head -1 "$stage/launch.ok")" = 0.4.4
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.4.4
+          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.4.6 "" "$old_pid" "$report"
+          test "$(head -1 "$stage/launch.ok")" = 0.4.6
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.4.6
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.4.2
           /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
           new_pid=$(sed -n '2p' "$stage/launch.ok")
           sleep 2
           kill -0 "$new_pid"
-          echo "Installed 0.4.2, staged 0.4.4 and verified that the new app opened on macOS."
+          echo "Installed 0.4.2, staged 0.4.6 and verified that the new app opened on macOS."
       - name: Validate native layout and same-device repatch
         shell: bash
         run: |
@@ -91,13 +91,13 @@ jobs:
           ditto -x -k "$work/update.zip" "$work/pkgroot"
           pkgbuild --analyze --root "$work/pkgroot" "$work/components.plist"
           /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$work/components.plist"
-          pkgbuild --root "$work/pkgroot" --component-plist "$work/components.plist" --identifier pt.teamduck.liverack.pkg --version 0.4.4 --install-location /Applications Team_Duck_Live_Rack_0.4.4_Universal.pkg
+          pkgbuild --root "$work/pkgroot" --component-plist "$work/components.plist" --identifier pt.teamduck.liverack.pkg --version 0.4.6 --install-location /Applications Team_Duck_Live_Rack_0.4.6_Universal.pkg
       - uses: actions/upload-artifact@v4
         if: matrix.arch == 'arm64'
         with:
           name: LiveRack-Universal
           path: |
-            Team_Duck_Live_Rack_0.4.4_Universal.pkg
+            Team_Duck_Live_Rack_0.4.6_Universal.pkg
             ${{ runner.temp }}/LiveRack-Estudio.png
           compression-level: 0
           retention-days: 7
