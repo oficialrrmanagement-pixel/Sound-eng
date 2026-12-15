@@ -14,7 +14,7 @@ function prepare(){
  if(pending)return pending;
  pending=new Promise((resolve,reject)=>{
   const finish=()=>window.TeamDuckDevices?.open?resolve(window.TeamDuckDevices):reject(Error('Não foi possível carregar a ligação de agendas.'));
-  const s=document.createElement('script');s.id='tdCalendarCompatibilityScript';s.src='/technical-device.js?v=20261215-calendar-import5';s.async=true;
+  const s=document.createElement('script');s.id='tdCalendarCompatibilityScript';s.src='/technical-device.js?v=20261215-calendar-auto6';s.async=true;
   s.onload=finish;s.onerror=()=>reject(Error('Não foi possível carregar a ligação de agendas.'));document.head.appendChild(s);
  }).finally(()=>{pending=null;});
  return pending;
