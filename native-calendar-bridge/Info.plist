@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>TeamDuckCalendarBridge</string>
+<key>CFBundleIdentifier</key><string>pt.teamduck.technical.calendar-bridge</string>
+<key>CFBundleName</key><string>Team Duck Calendar Bridge</string>
+<key>CFBundleDisplayName</key><string>Team Duck Calendar Bridge</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSCalendarsUsageDescription</key><string>Associar apenas os calendários que escolheres aos artistas Team Duck. Nenhuma data será eliminada.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Comparar eventos dos calendários selecionados com a Team Duck Technical. Cada alteração ao calendário original exige confirmação.</string>
+<key>CFBundleURLTypes</key><array><dict>
+<key>CFBundleURLName</key><string>pt.teamduck.technical.calendarbridge.setup</string>
+<key>CFBundleURLSchemes</key><array><string>teamduckcalendar</string></array>
+</dict></array>
+</dict></plist>

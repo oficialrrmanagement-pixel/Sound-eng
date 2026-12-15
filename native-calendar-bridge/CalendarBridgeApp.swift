@@ -1,0 +1,406 @@
+import SwiftUI
+import EventKit
+import Security
+import AppKit
+
+struct NativeCalendar: Identifiable {
+    let id: String
+    let name: String
+    let source: String
+    let writable: Bool
+}
+enum CredentialStore {
+    static let service = "pt.teamduck.technical.calendar-bridge"
+    static let account = "device"
+    static func query() -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+    }
+    static func get() -> Credentials? {
+        var q = query(); q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let d = item as? Data,
+              let value = try? JSONDecoder().decode(Credentials.self, from: d), value.valid() else { return nil }
+        return value
+    }
+    static func save(_ value: Credentials) throws {
+        let d = try JSONEncoder().encode(value)
+        var q = query(); q[kSecValueData as String] = d
+        let status = SecItemAdd(q as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            guard SecItemUpdate(query() as CFDictionary, [kSecValueData as String:d] as CFDictionary) == errSecSuccess else { throw BridgeError("Não foi possível guardar a ligação no Porta-chaves.") }
+        } else if status != errSecSuccess { throw BridgeError("Não foi possível guardar a ligação no Porta-chaves.") }
+    }
+    static func remove() { SecItemDelete(query() as CFDictionary) }
+}
+struct SavedAssociation: Codable {
+    var artistHref: String
+    var nativeCalendarID: String
+    var links: [String: EventLink] = [:]
+}
+@MainActor final class BridgeModel: ObservableObject {
+    @Published var calendars = [NativeCalendar]()
+    @Published var artists = [ArtistCalendar]()
+    @Published var selectedArtist = ""
+    @Published var selectedCalendar = ""
+    @Published var rows = [Proposal]()
+    @Published var message = "Liga a Team Duck e autoriza a leitura dos calendários."
+    @Published var busy = false
+    @Published var connected = false
+    @Published var hasCalendarAccess = false
+    @Published var startDate = Calendar.current.date(byAdding:.year,value:-2,to:Date()) ?? Date()
+    @Published var endDate = Calendar.current.date(byAdding:.year,value:3,to:Date()) ?? Date()
+    private let store = EKEventStore()
+    private var client: CalendarClient?
+    private var associations = [SavedAssociation]()
+    private var cachedLocal = [String:EKEvent]()
+    private var currentPreviewKey = ""
+    private let defaultsKey = "teamduck.calendar.bridge.associations.v1"
+    init() {
+        if let data = UserDefaults.standard.data(forKey:defaultsKey),
+           let saved = try? JSONDecoder().decode([SavedAssociation].self,from:data) { associations = saved }
+    }
+    var selectedNative: NativeCalendar? { calendars.first { $0.id == selectedCalendar } }
+    var pickedArtist: ArtistCalendar? { artists.first { $0.href == selectedArtist } }
+    var newCount: Int { rows.filter { $0.action == .importNew }.count }
+    var coincidentCount: Int { rows.filter { $0.action == .linkExisting }.count }
+    var conflictCount: Int { rows.filter { [.conflict,.unavailable,.importDistinct].contains($0.action) }.count }
+    var canPreview: Bool { connected && hasCalendarAccess && !selectedArtist.isEmpty && !selectedCalendar.isEmpty && endDate > startDate && !busy }
+    func begin() async {
+        if let c = CredentialStore.get() { await connect(c) }
+        await authorizeCalendars()
+    }
+    func authorizeCalendars() async {
+        do {
+            let allowed: Bool
+            if #available(macOS 14.0, *) { allowed = try await store.requestFullAccessToEvents() }
+            else { allowed = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool,Error>) in
+                store.requestAccess(to:.event) { granted, error in
+                    if let error { continuation.resume(throwing:error) } else { continuation.resume(returning:granted) }
+                }
+            }}
+            hasCalendarAccess = allowed
+            if allowed {
+                calendars = store.calendars(for:.event).map { NativeCalendar(id:$0.calendarIdentifier,name:$0.title,source:$0.source.title,writable:$0.allowsContentModifications) }.sorted { ($0.source+" "+$0.name).localizedCaseInsensitiveCompare($1.source+" "+$1.name) == .orderedAscending }
+                restoreSelection()
+                message = "Seleciona o artista e o calendário original. Só o calendário escolhido será consultado."
+            } else { message = "Permissão recusada. Autoriza Calendários nas Definições do Sistema → Privacidade e segurança." }
+        } catch { message = "Não foi possível obter acesso aos calendários." }
+    }
+    func connect(_ c: Credentials) async {
+        guard c.valid() else { message = "Ligação Team Duck inválida."; return }
+        busy = true; defer { busy = false }
+        do {
+            let next = CalendarClient(c), list = try await next.artists()
+            try CredentialStore.save(c)
+            client = next; artists = list; connected = true
+            let allowed = Set(list.map(\.href)); associations=associations.filter{allowed.contains($0.artistHref)};persist()
+            if !artists.contains(where:{$0.href == selectedArtist}) { selectedArtist = artists.first?.href ?? "" }
+            restoreSelection(); message = "Ligação segura ativa. Escolhe um calendário por artista."
+        } catch { message = error.localizedDescription }
+    }
+    func acceptSetup(_ input: String) async {
+        if busy { message = "Aguarda e tenta novamente."; return }
+        var link = input.trimmingCharacters(in:.whitespacesAndNewlines)
+        if let url = URL(string:link), url.scheme == "teamduckcalendar" {
+            link = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "config"})?.value ?? ""
+        }
+        guard let url = URL(string:link), url.scheme == "https", url.host == teamDuckHost, url.path == setupPath,
+              url.user == nil, url.password == nil, (url.port == nil || url.port == 443),
+              let q = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems,
+              q.first(where:{$0.name=="format"})?.value == "bridge",
+              q.first(where:{$0.name=="profile"})?.value?.range(of:"^[0-9a-f]{64}$",options:.regularExpression) != nil else {
+            message = "Abre uma ligação de associação Team Duck válida."; return
+        }
+        busy = true
+        do {
+            let (data,response) = try await URLSession(configuration:.ephemeral).data(from:url)
+            busy = false
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url?.host == teamDuckHost else { throw BridgeError("Ligação expirada. Cria uma nova associação na Team Duck.") }
+            let c = try JSONDecoder().decode(Credentials.self,from:data)
+            if let previous = CredentialStore.get(), previous.basicAuth.username != c.basicAuth.username {
+                // Stored mappings are user-specific. Keep old data untouched, but
+                // do not reuse matches from a different device/account.
+                message = "A ligar novo dispositivo. As associações anteriores serão revistas."
+            }
+            await connect(c)
+        } catch { busy = false; message = error.localizedDescription }
+    }
+    func connectManual(username:String,password:String) async {
+        let c=Credentials(baseRoot:teamDuckBase.absoluteString,basicAuth:.init(username:username.trimmingCharacters(in:.whitespacesAndNewlines),password:password.trimmingCharacters(in:.whitespacesAndNewlines)))
+        guard c.valid() else { message = "Confirma os dados da associação CalDAV."; return }
+        await connect(c)
+    }
+    func disconnect() {
+        CredentialStore.remove();client=nil;artists=[];rows=[];selectedArtist="";selectedCalendar="";cachedLocal=[:];connected=false
+        associations=[];persist();message="Ligação removida deste Mac. Revoga o dispositivo na Team Duck se já não o utilizares."
+    }
+    func restoreSelection() {
+        rows=[];currentPreviewKey=""
+        if let found=associations.first(where:{$0.artistHref==selectedArtist}),calendars.contains(where:{$0.id==found.nativeCalendarID}) { selectedCalendar=found.nativeCalendarID }
+        else { selectedCalendar="" }
+    }
+    func selectionChanged() { rows=[];currentPreviewKey="" }
+    func forgetAssociation() {
+        associations.removeAll{$0.artistHref==selectedArtist};persist();selectedCalendar="";selectionChanged()
+        message="Associação esquecida neste Mac. Nenhum trabalho ou evento foi apagado."
+    }
+    private func persist() { if let d=try? JSONEncoder().encode(associations) {UserDefaults.standard.set(d,forKey:defaultsKey)} }
+    private func associationIndex(_ a: ArtistCalendar,_ c: NativeCalendar) throws -> Int {
+        if let index=associations.firstIndex(where:{$0.artistHref==a.href && $0.nativeCalendarID==c.id}) {return index}
+        if associations.contains(where:{$0.nativeCalendarID==c.id && $0.artistHref != a.href}) {throw BridgeError("Este calendário original já está associado a outro artista.")}
+        if associations.contains(where:{$0.artistHref==a.href && $0.nativeCalendarID != c.id}) {throw BridgeError("Este artista já tem um calendário original associado. Revê a associação antes de escolher outro.")}
+        associations.append(SavedAssociation(artistHref:a.href,nativeCalendarID:c.id));persist()
+        return associations.count-1
+    }
+    private func key(_ event:EKEvent) -> String {
+        let external=event.calendarItemExternalIdentifier ?? ""
+        let recurring=event.hasRecurrenceRules || event.isDetached
+        let raw=external.isEmpty ? event.calendarItemIdentifier : external
+        // Recurring instances have an occurrence key; single events keep their
+        // key when the date changes. Internal event values are not sent as IDs.
+        return digest(raw+(recurring ? "|"+String(Int((event.occurrenceDate ?? event.startDate ?? Date()).timeIntervalSince1970)) : ""))
+    }
+    private func nativeSchedule(_ event:EKEvent) -> Schedule {
+        Schedule(start:event.startDate,end:event.endDate,location:event.location ?? "",allDay:event.isAllDay)
+    }
+    private func scan(_ c: NativeCalendar) throws -> [LocalItem] {
+        guard let calendar=store.calendar(withIdentifier:c.id) else { throw BridgeError("O calendário original não está disponível.") }
+        guard endDate > startDate else {throw BridgeError("Intervalo inválido.")}
+        var cursor=startDate, unique=[String:LocalItem](), cache=[String:EKEvent]()
+        while cursor<endDate {
+            let next=min(Calendar.current.date(byAdding:.year,value:1,to:cursor) ?? endDate,endDate)
+            if next<=cursor {break}
+            let predicate=store.predicateForEvents(withStart:cursor,end:next,calendars:[calendar])
+            for event in store.events(matching:predicate) {
+                guard let id=event.eventIdentifier, let eventStart=event.startDate, let eventEnd=event.endDate,eventEnd>eventStart else {continue}
+                let k=key(event), s=nativeSchedule(event)
+                unique[k]=LocalItem(key:k,eventID:id,title:event.title ?? "Data",schedule:s,recurring:event.hasRecurrenceRules || event.isDetached,attendees:event.hasAttendees)
+                cache[k]=event
+            }
+            cursor=next
+        }
+        cachedLocal=cache
+        return unique.values.sorted{$0.schedule.start<$1.schedule.start}
+    }
+    private func snapshot(_ a:ArtistCalendar,_ c:NativeCalendar,_ client:CalendarClient) async throws -> ([LocalItem],[RemoteEvent],Int) {
+        let local=try scan(c), remote=try await client.events(in:a,start:startDate,end:endDate)
+        let i=try associationIndex(a,c)
+        return(local,remote,i)
+    }
+    func preview() async {
+        guard let a=pickedArtist,let c=selectedNative,let client,canPreview else {return}
+        busy=true;defer{busy=false}
+        do {
+            let (local,remote,i)=try await snapshot(a,c,client)
+            guard a.href==selectedArtist,c.id==selectedCalendar else {return}
+            rows=planSync(local:local,remote:remote,links:associations[i].links)
+            currentPreviewKey=a.href+"|"+c.id
+            message="\(local.count) datas originais · \(remote.count) trabalhos na Team Duck. Nada foi alterado."
+        }catch{message=error.localizedDescription}
+    }
+    private func record(_ item:LocalItem,_ remote:RemoteEvent,index:Int) {
+        associations[index].links[item.key]=EventLink(href:remote.href,localFingerprint:item.schedule.fingerprint,remoteFingerprint:remote.schedule.fingerprint)
+        persist()
+    }
+    private func checkedContext() throws -> (ArtistCalendar,NativeCalendar,CalendarClient) {
+        guard let a=pickedArtist,let c=selectedNative,let client,currentPreviewKey==a.href+"|"+c.id else {throw BridgeError("Atualiza a pré-visualização antes de agir.")}
+        return(a,c,client)
+    }
+    func linkCoincident() async {
+        guard !busy else{return};busy=true;defer{busy=false}
+        do {
+            let (a,c,client)=try checkedContext(),(local,remote,i)=try await snapshot(a,c,client)
+            let current=planSync(local:local,remote:remote,links:associations[i].links)
+            var count=0
+            for row in current where row.action == .linkExisting { if let l=row.local,let r=row.remote {record(l,r,index:i);count+=1} }
+            rows=planSync(local:local,remote:remote,links:associations[i].links)
+            message="\(count) datas associadas sem alterar ou duplicar qualquer evento."
+        }catch{message=error.localizedDescription}
+    }
+    func importNew() async {
+        guard !busy else{return};busy=true;defer{busy=false}
+        do {
+            let (a,c,client)=try checkedContext()
+            let (local,initial,i)=try await snapshot(a,c,client)
+            let wanted=Set(rows.filter{$0.action == .importNew}.compactMap{$0.local?.key})
+            var working=initial
+            var count=0, failed=0
+            for key in wanted.sorted() {
+                let current=planSync(local:local,remote:working,links:associations[i].links)
+                guard let row=current.first(where:{$0.local?.key==key && $0.action == .importNew}),let l=row.local else {failed+=1;continue}
+                do{
+                    let href=try await client.write(l,artist:a,existing:nil)
+                    working=try await client.events(in:a,start:startDate,end:endDate)
+                    if let r=working.first(where:{$0.href==href}){record(l,r,index:i);count+=1}
+                    else {failed+=1}
+                }catch{failed+=1}
+            }
+            let (latest,remote,_)=try await snapshot(a,c,client)
+            rows=planSync(local:latest,remote:remote,links:associations[i].links)
+            message="\(count) datas importadas. \(failed) por rever. O calendário original não foi alterado."
+        }catch{message=error.localizedDescription}
+    }
+    func apply(_ row:Proposal, useOriginal:Bool?=nil) async {
+        guard !busy else{return};busy=true;defer{busy=false}
+        do {
+            let(a,c,client)=try checkedContext(),(local,remote,i)=try await snapshot(a,c,client)
+            let current=planSync(local:local,remote:remote,links:associations[i].links)
+            guard let p=current.first(where:{$0.id==row.id}),p.local?.schedule.fingerprint==row.local?.schedule.fingerprint,p.remote?.etag==row.remote?.etag else {throw BridgeError("As datas mudaram entretanto. Atualiza antes de confirmar.")}
+            if p.action == .linkExisting,let l=p.local,let r=p.remote{record(l,r,index:i)}
+            else if [.importNew,.importDistinct,.updateTeamDuck].contains(p.action) || (p.action == .conflict && useOriginal==true) {
+                guard let l=p.local else {throw BridgeError("Seleciona primeiro a data original.")}
+                let target=p.action == .updateTeamDuck || p.action == .conflict ? p.remote : nil
+                let href=try await client.write(l,artist:a,existing:target)
+                if let r=try await client.events(in:a,start:startDate,end:endDate).first(where:{$0.href==href}){record(l,r,index:i)}
+            } else if [.addOriginal,.updateOriginal].contains(p.action) || (p.action == .conflict && useOriginal==false) {
+                guard let r=p.remote,let cal=store.calendar(withIdentifier:c.id),cal.allowsContentModifications else {throw BridgeError("O calendário partilhado é apenas de leitura.")}
+                let event:EKEvent
+                if let l=p.local {
+                    guard !l.recurring else {throw BridgeError("Evento recorrente: altera esta ocorrência diretamente na agenda original.")}
+                    guard let native=cachedLocal[l.key],nativeSchedule(native).fingerprint==l.schedule.fingerprint else {throw BridgeError("A data original mudou. Atualiza a pré-visualização.")}
+                    event=native
+                } else {
+                    if local.contains(where:{$0.schedule.sameDay(r.schedule)}){throw BridgeError("Existe uma data neste dia. Rever antes de adicionar.")}
+                    event=EKEvent(eventStore:store);event.calendar=cal;event.title=r.title
+                }
+                // Only dates/location are updated. Preserve the existing title,
+                // notes, attachments, attendees and calendar. Never delete.
+                event.isAllDay=r.schedule.allDay;event.startDate=r.schedule.start;event.endDate=r.schedule.end;event.location=r.schedule.location
+                try store.save(event,span:.thisEvent,commit:true)
+                if let id=event.eventIdentifier {
+                    let k=key(event),l=LocalItem(key:k,eventID:id,title:event.title ?? "",schedule:nativeSchedule(event),recurring:false,attendees:event.hasAttendees)
+                    if let old=p.local?.key,old != k {associations[i].links.removeValue(forKey:old)}
+                    record(l,r,index:i)
+                }
+            } else {throw BridgeError("Esta data exige revisão manual; nada foi alterado.")}
+            let(latest,updated,_)=try await snapshot(a,c,client)
+            rows=planSync(local:latest,remote:updated,links:associations[i].links);message="Alteração concluída. Nenhuma data foi eliminada."
+        }catch{message=error.localizedDescription}
+    }
+}
+@main struct TeamDuckCalendarBridge: App {
+    @StateObject private var model=BridgeModel()
+    var body: some Scene {
+        WindowGroup("Team Duck Technical · Calendários existentes") {
+            BridgeView(model:model)
+                .frame(minWidth:760,minHeight:590)
+                .task {await model.begin()}
+                .onOpenURL {url in Task{await model.acceptSetup(url.absoluteString)}}
+        }
+        .windowResizability(.contentMinSize)
+    }
+}
+struct BridgeView: View {
+    @ObservedObject var model:BridgeModel
+    @State private var setup=""
+    @State private var username=""
+    @State private var password=""
+    @State private var manual=false
+    @State private var pending:Proposal?
+    @State private var direction:Bool?
+    @State private var confirmImport=false
+    @State private var confirmForget=false
+    @State private var showConfirmation=false
+    var body:some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                VStack(alignment:.leading,spacing:4){
+                    Text("Team Duck Technical").font(.title2.bold()).foregroundStyle(Color(red:0.03,green:0.42,blue:0.22))
+                    Text("Associar calendários existentes").font(.headline)
+                }
+                Spacer()
+                if model.connected { Button("Desligar deste Mac"){model.disconnect()}.disabled(model.busy) }
+                if model.busy {ProgressView().controlSize(.small)}
+            }
+            if !model.connected {
+                VStack(alignment:.leading,spacing:8) {
+                    Text("Na Team Duck, em Ligar agenda, cria uma associação para este Mac. Abre o link de configuração ou utiliza os dados CalDAV como alternativa.").font(.callout)
+                    HStack {TextField("Ligação de configuração Team Duck",text:$setup).textFieldStyle(.roundedBorder);Button("Ligar"){let input=setup;setup="";Task{await model.acceptSetup(input)}}.disabled(setup.isEmpty || model.busy)}
+                    DisclosureGroup("Configuração manual",isExpanded:$manual){
+                        TextField("Utilizador do dispositivo",text:$username).textFieldStyle(.roundedBorder)
+                        SecureField("Palavra-passe do calendário",text:$password).textFieldStyle(.roundedBorder)
+                        Button("Associar"){let u=username,p=password;password="";Task{await model.connectManual(username:u,password:p)}}.disabled(username.isEmpty || password.isEmpty || model.busy)
+                    }
+                }
+                Divider()
+            }
+            if !model.hasCalendarAccess {
+                Button("Autorizar acesso aos calendários"){Task{await model.authorizeCalendars()}}
+                Text("O Mac pede acesso aos calendários; apenas o calendário escolhido por artista será lido e sincronizado. Nenhum dado de outros calendários é enviado.").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(alignment:.top,spacing:16) {
+                VStack(alignment:.leading){
+                    Text("Artista na Team Duck").font(.caption)
+                    Picker("",selection:$model.selectedArtist){Text("Selecionar").tag("");ForEach(model.artists){a in Text(a.name).tag(a.href)}}.labelsHidden()
+                    .onChange(of:model.selectedArtist){_ in model.restoreSelection()}
+                }
+                VStack(alignment:.leading){
+                    Text("Calendário original no Mac").font(.caption)
+                    Picker("",selection:$model.selectedCalendar){Text("Selecionar").tag("");ForEach(model.calendars){c in Text(c.name+" · "+c.source+(c.writable ? "" : " (só leitura)")).tag(c.id)}}.labelsHidden()
+                    .onChange(of:model.selectedCalendar){_ in model.selectionChanged()}
+                }
+            }.disabled(model.busy)
+            HStack {
+                DatePicker("De",selection:$model.startDate,displayedComponents:.date).onChange(of:model.startDate){_ in model.selectionChanged()}
+                DatePicker("Até",selection:$model.endDate,displayedComponents:.date).onChange(of:model.endDate){_ in model.selectionChanged()}
+                Spacer()
+                Button("Desassociar"){confirmForget=true}.disabled(model.selectedArtist.isEmpty || model.busy)
+                Button("Comparar datas"){Task{await model.preview()}}.buttonStyle(.borderedProminent).disabled(!model.canPreview)
+            }.disabled(model.busy)
+            Text("As agendas e partilhas originais ficam intactas. Confirma todas as escritas na agenda original; eventos removidos ou em conflito são mantidos para revisão.").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Text("\(model.newCount) novas · \(model.coincidentCount) coincidentes · \(model.conflictCount) por rever").font(.callout.bold())
+                Spacer()
+                Button("Associar coincidentes"){Task{await model.linkCoincident()}}.disabled(model.coincidentCount==0 || model.busy)
+                Button("Importar novas"){confirmImport=true}.buttonStyle(.borderedProminent).disabled(model.newCount==0 || model.busy)
+            }
+            if model.rows.isEmpty {
+                Spacer()
+                Text("Compara as agendas antes de importar ou alterar datas.").foregroundStyle(.secondary).frame(maxWidth:.infinity)
+                Spacer()
+            } else {
+                List(model.rows){row in rowView(row)}
+                    .listStyle(.inset)
+            }
+            Text(model.message).font(.callout).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
+        }.padding(20)
+        .alert("Esquecer associação?",isPresented:$confirmForget) {
+            Button("Cancelar",role:.cancel){}
+            Button("Desassociar"){model.forgetAssociation()}
+        } message:{Text("Só elimina a correspondência neste Mac. Não apaga nem move datas de qualquer calendário.")}
+        .alert("Importar datas novas?",isPresented:$confirmImport) {
+            Button("Cancelar",role:.cancel){}
+            Button("Importar \(model.newCount) datas"){Task{await model.importNew()}}
+        } message:{Text("Serão criados apenas trabalhos em falta na Team Duck. Não serão modificadas nem eliminadas datas no calendário original.")}
+        .alert("Confirmar alteração",isPresented:$showConfirmation){
+            Button("Cancelar",role:.cancel){pending=nil;direction=nil}
+            Button("Confirmar"){if let row=pending{let use=direction;pending=nil;direction=nil;Task{await model.apply(row,useOriginal:use)}}}
+        } message: {
+            if let row=pending {
+                Text(row.message+"\n\n"+(row.action == .updateOriginal || row.action == .addOriginal || direction == false ? "A alteração será feita diretamente no calendário original. Se for partilhado, os outros participantes poderão vê-la; um convite poderá ser atualizado." : "Apenas a Team Duck será alterada. O calendário original permanece intacto."))
+            }
+        }
+    }
+    private func prompt(_ row:Proposal,direction useOriginal:Bool?=nil){pending=row;direction=useOriginal;showConfirmation=true}
+    @ViewBuilder private func rowView(_ row:Proposal)->some View {
+        HStack(alignment:.center,spacing:10){
+            VStack(alignment:.leading,spacing:4){
+                Text(row.local?.title ?? row.remote?.title ?? "Data").font(.headline)
+                if let l=row.local {Text("Original: "+l.schedule.start.formatted(date:.abbreviated,time:.shortened)+" · "+l.schedule.location).font(.caption)}
+                if let r=row.remote {Text("Team Duck: "+r.schedule.start.formatted(date:.abbreviated,time:.shortened)+" · "+r.schedule.location).font(.caption)}
+                Text(row.message).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if row.action == .linkExisting { Button("Associar"){Task{await model.apply(row)}} }
+            else if row.action == .importNew {Button("Importar"){prompt(row)}}
+            else if row.action == .importDistinct {Button("Data distinta"){prompt(row)}}
+            else if row.action == .updateTeamDuck {Button("Atualizar Team Duck"){prompt(row)}}
+            else if row.action == .addOriginal || row.action == .updateOriginal {
+                Button("Confirmar na agenda"){prompt(row)}.disabled(model.selectedNative?.writable != true || row.local?.recurring == true)
+            } else if row.action == .conflict,row.local != nil,row.remote != nil {
+                Button("Usar original"){prompt(row,direction:true)}
+                Button("Usar Team Duck"){prompt(row,direction:false)}.disabled(model.selectedNative?.writable != true || row.local?.recurring == true)
+            } else if row.action == .linked {Image(systemName:"checkmark.circle.fill").foregroundStyle(.green)}
+        }.padding(.vertical,4).disabled(model.busy)
+    }
+}

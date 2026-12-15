@@ -35,7 +35,7 @@ async function downloadProfile(req){
  const safeHeaders={'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
  const token=new URL(req.url).searchParams.get('profile')||'';
  if(!/^[a-f0-9]{64}$/.test(token))return new Response('Ligação inválida.',{status:404,headers:safeHeaders});
- if(req.method==='HEAD')return new Response(null,{status:200,headers:{...safeHeaders,'Content-Type':new URL(req.url).searchParams.get('format')==='android'?'application/json':'application/x-apple-aspen-config'}});
+ if(req.method==='HEAD')return new Response(null,{status:200,headers:{...safeHeaders,'Content-Type':['android','bridge'].includes(new URL(req.url).searchParams.get('format'))?'application/json':'application/x-apple-aspen-config'}});
  try{
   const setup=checked(await service.from('technical_calendar_setup').delete().eq('token_hash',await hash(token)).gt('expires_at',new Date().toISOString()).select('device_id,encrypted_secret,iv').maybeSingle());
   if(!setup)return new Response('Ligação expirada ou já utilizada. Cria uma nova associação.',{status:410,headers:safeHeaders});
@@ -45,7 +45,7 @@ async function downloadProfile(req){
   if(!profile?.active)return new Response('Conta inativa.',{status:403,headers:safeHeaders});
   const secret=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unhex(setup.iv)},await tokenKey(token),unhex(setup.encrypted_secret)));
   if(await hash(secret)!==device.secret_hash)return new Response('Ligação inválida.',{status:403,headers:safeHeaders});
-  if(device.platform==='android')return new Response(JSON.stringify({baseRoot:BASE,basicAuth:{username:device.id,password:secret}}),{headers:{...safeHeaders,'Content-Type':'application/json; charset=utf-8'}});
+  if(device.platform==='android'||(device.platform==='mac'&&new URL(req.url).searchParams.get('format')==='bridge'))return new Response(JSON.stringify({baseRoot:BASE,basicAuth:{username:device.id,password:secret}}),{headers:{...safeHeaders,'Content-Type':'application/json; charset=utf-8'}});
   return new Response(appleProfile(device,secret),{headers:{...safeHeaders,'Content-Type':'application/x-apple-aspen-config','Content-Disposition':'attachment; filename="Team-Duck-Technical.mobileconfig"'}});
  }catch{return new Response('Não foi possível descarregar o perfil.',{status:503,headers:safeHeaders})}
 }
