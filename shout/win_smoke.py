@@ -20,12 +20,20 @@ def run(Shout, matches, Model):
                 assert matches('Rosas, confirma o line check.', 'rosas')
                 app.channels[0][1].set('Técnico de Monitores')
                 app.append_chat(100, 'FOH', '#ffcc66', 'Confirma o XLR.')
+                import languages as lang
+                for code in ('en','fr','es','pt'):
+                    lang.switch(app,code)
+                    assert app.start_button.cget('text')==lang.tr('Iniciar')
+                    assert app.model_selector.current()==1
+                    assert app.history[-1][-1]=='Confirma o XLR.'
+                app.speech.current(2)
                 app.begin_exit("save")
                 root = tk.Tk()
                 app = Shout(root)
                 root.update_idletasks()
                 assert app.channels[0][1].get() == 'Técnico de Monitores'
                 assert app.history[-1][-1] == 'Confirma o XLR.'
+                assert app.speech.current()==2
                 preset = app.settings_data()
                 app.channel_selectors[0].set("USB [2] · Entrada 7")
                 app.channels[0][1].set("FOH")
@@ -53,3 +61,4 @@ def run(Shout, matches, Model):
             except Exception:
                 traceback.print_exc(file=log)
                 raise SystemExit(1)
+

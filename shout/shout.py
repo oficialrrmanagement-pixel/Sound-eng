@@ -15,6 +15,8 @@ import tempfile
 import subprocess
 import threading
 import time
+import languages as lang
+from languages import tr
 import tkinter as tk
 import unicodedata
 from pathlib import Path
@@ -161,43 +163,55 @@ class Shout:
         ttk.Label(identity, text="TEAM DUCK", style="Brand.TLabel").pack(anchor="w")
         ttk.Label(identity, text="SHOUT", style="Heading.TLabel",
                   font=("Helvetica", 25, "bold")).pack(anchor="w")
-        ttk.Label(identity, text=f"VERSÃO {VERSION}", style="Muted.TLabel").pack(anchor="w")
+        self.version_text=VERSION
+        self.ver_label=ttk.Label(identity, text=tr('VERSÃO {}', VERSION), style="Muted.TLabel")
+        self.ver_label.pack(anchor="w")
         self.checking = self.manual_check = self.install_on_exit = False
-        self.update_button = ttk.Button(top, text="↻ Atualizar", style="Accent.TButton",
+        self.update_button = ttk.Button(top, text=tr('↻ Atualizar'), style="Accent.TButton",
                                         command=lambda: self.check_update(True))
         self.update_button.pack(side="left", padx=(0, 10))
-        self.refresh_button = ttk.Button(top, text="Atualizar entradas", command=self.refresh)
+        self.refresh_button = ttk.Button(top, text=tr('Atualizar entradas'), command=self.refresh)
         self.refresh_button.pack(side="left")
-        self.start_button = ttk.Button(top, text="Iniciar", style="Accent.TButton", command=self.toggle)
+        self.start_button = ttk.Button(top, text=tr('Iniciar'), style="Accent.TButton", command=self.toggle)
         self.start_button.pack(side="left")
         patch_bar = ttk.Frame(root, padding=(16, 4), style="Panel.TFrame")
         patch_bar.pack(fill="x")
-        ttk.Button(patch_bar, text="Limpar chat", command=self.clear).pack(side="right")
-        ttk.Button(patch_bar, text="Exportar chat", command=self.export).pack(side="right")
-        ttk.Button(patch_bar, text="Abrir patch", command=self.load_patch).pack(side="left", padx=(8, 0))
-        ttk.Button(patch_bar, text="Guardar patch", command=self.save_patch).pack(side="left")
-        ttk.Button(top, text="Matriz", command=self.open_matrix).pack(side="left", padx=(5, 0))
-        ttk.Button(top, text="GPI / Sinais", command=self.open_gpi).pack(side="left", padx=(5, 0))
-        ttk.Button(patch_bar, text="Guardar preset", command=self.save_preset).pack(side="left", padx=(8, 0))
-        ttk.Button(patch_bar, text="Carregar preset", command=self.load_preset).pack(side="left")
+        ttk.Button(patch_bar, text=tr('Limpar chat'), command=self.clear).pack(side="right")
+        ttk.Button(patch_bar, text=tr('Exportar chat'), command=self.export).pack(side="right")
+        ttk.Button(patch_bar, text=tr('Abrir patch'), command=self.load_patch).pack(side="left", padx=(8, 0))
+        ttk.Button(patch_bar, text=tr('Guardar patch'), command=self.save_patch).pack(side="left")
+        ttk.Button(top, text=tr('Matriz'), command=self.open_matrix).pack(side="left", padx=(5, 0))
+        ttk.Button(top, text=tr('GPI / Sinais'), command=self.open_gpi).pack(side="left", padx=(5, 0))
+        ttk.Button(patch_bar, text=tr('Guardar preset'), command=self.save_preset).pack(side="left", padx=(8, 0))
+        ttk.Button(patch_bar, text=tr('Carregar preset'), command=self.load_preset).pack(side="left")
         ttk.Label(patch_bar, textvariable=self.channel_count, style="Muted.TLabel").pack(side="left", padx=14)
         self.status = tk.StringVar()
         session_bar = ttk.Frame(root, padding=(12, 0, 12, 8))
         session_bar.pack(fill="x")
         ttk.Button(session_bar, text="Remote · iPad", command=lambda: self.remote.show(root), style="Accent.TButton").pack(side="left", padx=(0, 10))
         ttk.Label(session_bar, textvariable=self.status).pack(side="left", fill="x", expand=True)
-        ttk.Label(session_bar, text="Motor de voz").pack(side="left", padx=(10, 5))
+        ttk.Label(session_bar, text=tr('Motor de voz')).pack(side="left", padx=(10, 5))
         self.model_selector = ttk.Combobox(session_bar, state="readonly", width=23,
                                           values=list(RECOGNITION_MODELS))
-        self.model_selector.set("Precisão · Medium")
+        self.model_keys=list(RECOGNITION_MODELS)
+        self.model_selector.current(1)
+        footer=ttk.Frame(root)
+        footer.pack(side='bottom',fill='x',padx=14,pady=(0,6))
+        self.interface=ttk.Combobox(footer,values=lang.NAMES,width=12,state='readonly')
+        self.speech=ttk.Combobox(footer,values=lang.NAMES,width=12,state='readonly')
+        for ctrl,title in ((self.interface,tr('Idioma')),(self.speech,tr('Fala'))):
+            ctrl.current(0)
+            ttk.Label(footer,text=title).pack(side='left')
+            ctrl.pack(side='left',padx=(4,14))
+        self.interface.bind('<<ComboboxSelected>>',lambda _:lang.switch(self,lang.LANGS[self.interface.current()]))
         self.model_selector.pack(side="left")
         main = ttk.Panedwindow(root, orient="horizontal")
         main.pack(fill="both", expand=True, padx=12, pady=(0, 12))
         inputs = ttk.Frame(main, padding=10)
         inputs.configure(style="Panel.TFrame")
         main.add(inputs, weight=0)
-        ttk.Label(inputs, text="Canais de entrada", style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(inputs, text="Escolhe a entrada de som em cada canal.").pack(anchor="w", pady=(0, 7))
+        ttk.Label(inputs, text=tr('Canais de entrada'), style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(inputs, text=tr('Escolhe a entrada de som em cada canal.')).pack(anchor="w", pady=(0, 7))
         canvas = tk.Canvas(inputs, width=400, highlightthickness=0, background="#22231f")
         scroll = ttk.Scrollbar(inputs, command=canvas.yview)
         scroll.pack(side="right", fill="y")
@@ -214,7 +228,7 @@ class Shout:
         self.inputs.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
         center = ttk.Frame(main, padding=10, style="Panel.TFrame")
         main.add(center, weight=1)
-        ttk.Label(center, text="Chat em direto", style="Heading.TLabel").pack(anchor="w", pady=(0, 9))
+        ttk.Label(center, text=tr('Chat em direto'), style="Heading.TLabel").pack(anchor="w", pady=(0, 9))
         self.alert_panel = tk.Frame(center, background="#302a21", highlightthickness=5)
         self.alert = tk.Label(self.alert_panel, background="#302a21", foreground="white",
                               font=("Helvetica", 25, "bold"), wraplength=500,
@@ -234,19 +248,19 @@ class Shout:
         right = ttk.Frame(main, padding=10)
         right.configure(style="Panel.TFrame")
         main.add(right, weight=0)
-        ttk.Label(right, text="Alertas", style="Heading.TLabel").pack(anchor="w", pady=(0, 7))
-        ttk.Label(right, text="Palavras e expressões").pack(anchor="w")
-        ttk.Label(right, text="Uma por linha. Usa | para variantes.").pack(anchor="w")
+        ttk.Label(right, text=tr('Alertas'), style="Heading.TLabel").pack(anchor="w", pady=(0, 7))
+        ttk.Label(right, text=tr('Palavras e expressões')).pack(anchor="w")
+        ttk.Label(right, text=tr('Uma por linha. Usa | para variantes.')).pack(anchor="w")
         self.keywords = tk.Text(right, width=27, height=10, padx=8, pady=8, **self.editor_colors)
         self.keywords.pack(fill="both", expand=True)
         self.keywords.bind("<<Modified>>", self.update_alert_terms)
         self.keywords.edit_modified(False)
         alert_controls = ttk.Frame(right, style="Panel.TFrame")
         alert_controls.pack(fill="x", pady=(5, 0))
-        ttk.Button(alert_controls, text="Testar alerta", command=self.test_alert).pack(side="left")
-        ttk.Button(alert_controls, text="Confirmar", command=self.acknowledge_alert).pack(side="left", padx=(5, 0))
-        ttk.Checkbutton(right, text="Animar anões nos alertas", variable=self.animations).pack(anchor="w", pady=(5, 0))
-        ttk.Label(right, text="Vocabulário técnico para o reconhecimento\nUma expressão por linha. Edição em direto.").pack(anchor="w", pady=(12, 0))
+        ttk.Button(alert_controls, text=tr('Testar alerta'), command=self.test_alert).pack(side="left")
+        ttk.Button(alert_controls, text=tr('Confirmar'), command=self.acknowledge_alert).pack(side="left", padx=(5, 0))
+        ttk.Checkbutton(right, text=tr('Animar anões nos alertas'), variable=self.animations).pack(anchor="w", pady=(5, 0))
+        ttk.Label(right, text=tr('Vocabulário técnico para o reconhecimento\nUma expressão por linha. Edição em direto.')).pack(anchor="w", pady=(12, 0))
         self.vocab = tk.Text(right, width=27, height=6, padx=8, pady=8, **self.editor_colors)
         self.vocab.pack(fill="x")
         self.vocab.insert("1.0", "\n".join(LIVE_SOUND_TERMS))
@@ -260,7 +274,7 @@ class Shout:
         if sys.platform == "darwin":
             self.root.createcommand("::tk::mac::Quit", self.request_exit)
         self.tick()
-        ttk.Label(root, text="Developed by Rosas", style="Muted.TLabel").pack(anchor="e", padx=16, pady=(0, 8))
+        ttk.Label(footer, text="Developed by Rosas", style="Muted.TLabel").pack(side="right")
         self.root.after(1500, self.check_update)
 
     def load_mascots(self):
@@ -338,14 +352,14 @@ class Shout:
 
     def refresh(self):
         if self.routing_locked.get():
-            self.status.set("Desbloqueia o patch antes de atualizar as entradas.")
+            self.status.set(tr('Desbloqueia o patch antes de atualizar as entradas.'))
             return
         try:
             sd._terminate()
             sd._initialize()
             sources = sd.query_devices()
         except sd.PortAudioError as error:
-            self.status.set(f"Erro ao atualizar entradas: {error}")
+            self.status.set(tr('Erro ao atualizar entradas: {}', error))
             return
         self.devices = {i: device for i, device in enumerate(sources) if device["max_input_channels"]}
         apis = sd.query_hostapis()
@@ -363,8 +377,8 @@ class Shout:
             selector.configure(values=list(self.input_options))
             selector.set(self.resolve_input(selector.get()))
         self.update_active_channels()
-        self.status.set("Escolhe as entradas e carrega em Iniciar." if self.input_options
-                        else "Nenhuma entrada de áudio disponível.")
+        self.status.set(tr('Escolhe as entradas e carrega em Iniciar.') if self.input_options
+                        else tr('Nenhuma entrada de áudio disponível.'))
 
     def configure_channels(self, default):
         self.channel_selectors = []
@@ -416,7 +430,7 @@ class Shout:
         enabled, _, _ = self.channels[index]
         if not enabled.get() and not self.channel_selectors[index].get():
             self.channel_selectors[index].focus_set()
-            self.status.set("Escolhe primeiro a entrada de som deste canal.")
+            self.status.set(tr('Escolhe primeiro a entrada de som deste canal.'))
             return
         self.matrix_undo = None
         enabled.set(not enabled.get())
@@ -429,13 +443,13 @@ class Shout:
             active = enabled.get() and route is not None
             border = "#bc9e67" if active else "#45443c"
             self.channel_cards[index].configure(highlightbackground=border, highlightcolor=border)
-            button.configure(text="Retirar" if active else "Adicionar",
+            button.configure(text=tr('Retirar') if active else tr('Adicionar'),
                              style="Accent.TButton" if active else "TButton",
                              state="disabled" if self.routing_locked.get() else "normal")
             if active:
                 selected.append((index, *route))
         self.active_routes = tuple(selected)
-        self.channel_count.set(f"{len(selected)} de 24 canais ativos")
+        self.channel_count.set(tr('{} de 24 canais ativos', len(selected)))
         self.update_matrix()
 
     def open_matrix(self):
@@ -445,40 +459,41 @@ class Shout:
             return
         window = tk.Toplevel(self.root)
         self.matrix_window = window
-        window.title("Team Duck SHOUT · Matriz de escuta")
+        window.title(tr('Team Duck SHOUT · Matriz de escuta'))
         window.geometry("1060x580")
         window.minsize(630, 350)
         frame = ttk.Frame(window, padding=12)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="Matriz de escuta", style="Brand.TLabel",
+        ttk.Label(frame, text=tr('Matriz de escuta'), style="Brand.TLabel",
                   font=("Helvetica", 20, "bold")).pack(anchor="w")
-        ttk.Label(frame, text="Seleciona uma entrada e clica no canal de transcrição que queres ligar.").pack(anchor="w", pady=(5, 8))
+        ttk.Label(frame, text=tr('Seleciona uma entrada e clica no canal de transcrição que queres ligar.')).pack(anchor="w", pady=(5, 8))
         actions = ttk.Frame(frame)
         actions.pack(fill="x", pady=(0, 8))
-        ttk.Checkbutton(actions, text="Bloquear encaminhamento", variable=self.routing_locked,
+        ttk.Checkbutton(actions, text=tr('Bloquear encaminhamento'), variable=self.routing_locked,
                         command=self.apply_routing_lock).pack(side="left")
-        ttk.Button(actions, text="Desfazer ligação", command=self.undo_matrix_route).pack(side="left", padx=8)
-        ttk.Button(actions, text="Registo de ligações", command=self.open_matrix_log).pack(side="left")
+        ttk.Button(actions, text=tr('Desfazer ligação'), command=self.undo_matrix_route).pack(side="left", padx=8)
+        ttk.Button(actions, text=tr('Registo de ligações'), command=self.open_matrix_log).pack(side="left")
         controls = ttk.Frame(frame)
         controls.pack(fill="x", pady=(0, 8))
-        ttk.Label(controls, text="Filtrar entradas").pack(side="left")
+        ttk.Label(controls, text=tr('Filtrar entradas')).pack(side="left")
         self.matrix_filter = tk.StringVar()
         ttk.Entry(controls, textvariable=self.matrix_filter, width=17).pack(side="left", padx=(5, 10))
-        self.matrix_group = tk.StringVar(value="Todas")
-        ttk.Combobox(controls, textvariable=self.matrix_group, state="readonly", width=11,
-                     values=("Todas", "Dante", "NDI", "Outras")).pack(side="left", padx=(0, 8))
+        self.matrix_group = tk.StringVar(value=tr('Todas'))
+        self.group_selector=ttk.Combobox(controls, textvariable=self.matrix_group, state="readonly", width=11,
+                     values=(tr('Todas'), "Dante", "NDI", tr('Outras')))
+        self.group_selector.pack(side="left", padx=(0, 8))
         self.matrix_connected = tk.BooleanVar(value=False)
-        ttk.Checkbutton(controls, text="Em uso", variable=self.matrix_connected,
+        ttk.Checkbutton(controls, text=tr('Em uso'), variable=self.matrix_connected,
                         command=self.update_matrix).pack(side="left", padx=(0, 12))
-        ttk.Label(controls, text="Nome da entrada selecionada").pack(side="left")
+        ttk.Label(controls, text=tr('Nome da entrada selecionada')).pack(side="left")
         self.matrix_label = tk.StringVar()
         ttk.Entry(controls, textvariable=self.matrix_label, width=22).pack(side="left", padx=5)
-        ttk.Button(controls, text="Aplicar nome", command=self.rename_matrix_source).pack(side="left")
+        ttk.Button(controls, text=tr('Aplicar nome'), command=self.rename_matrix_source).pack(side="left")
         table = ttk.Frame(frame)
         table.pack(fill="both", expand=True)
         columns = tuple(f"channel-{idx}" for idx in range(len(self.channels)))
         self.matrix_table = ttk.Treeview(table, columns=columns, selectmode="browse")
-        self.matrix_table.heading("#0", text="Entrada / Intercom")
+        self.matrix_table.heading("#0", text=tr('Entrada / Intercom'))
         self.matrix_table.column("#0", width=290, minwidth=170, stretch=False)
         for column in columns:
             self.matrix_table.column(column, width=115, minwidth=85, anchor="center", stretch=False)
@@ -495,9 +510,9 @@ class Shout:
         self.matrix_sources = {}
         self.matrix_filter.trace_add("write", lambda *_: self.update_matrix())
         self.matrix_group.trace_add("write", lambda *_: self.update_matrix())
-        self.matrix_detail = tk.StringVar(value="Seleciona uma entrada para veres os destinos.")
+        self.matrix_detail = tk.StringVar(value=tr('Seleciona uma entrada para veres os destinos.'))
         ttk.Label(frame, textvariable=self.matrix_detail, wraplength=950).pack(anchor="w", pady=(8, 0))
-        ttk.Label(frame, text="● Ativo    ○ Atribuído e retirado    · Sem ligação").pack(anchor="w", pady=(5, 0))
+        ttk.Label(frame, text=tr('● Ativo    ○ Atribuído e retirado    · Sem ligação')).pack(anchor="w", pady=(5, 0))
         self.update_matrix()
 
     def update_matrix(self):
@@ -519,8 +534,8 @@ class Shout:
         group_filter = self.matrix_group.get()
         for source in self.input_options:
             source_name = source.casefold()
-            group = "Dante" if "dante" in source_name else "NDI" if re.search(r"\bndi\b", source_name) else "Outras"
-            if group_filter != "Todas" and group_filter != group:
+            group = "Dante" if "dante" in source_name else "NDI" if re.search(r"\bndi\b", source_name) else tr('Outras')
+            if group_filter != tr('Todas') and group_filter != group:
                 continue
             if self.matrix_connected.get() and not any(candidate == source and active for candidate, active in assignments):
                 continue
@@ -542,12 +557,12 @@ class Shout:
         source = self.matrix_sources.get(rows[0]) if rows else None
         self.matrix_label.set(self.source_labels.get(source, ""))
         if source is None:
-            self.matrix_detail.set("Seleciona uma entrada para veres os destinos.")
+            self.matrix_detail.set(tr('Seleciona uma entrada para veres os destinos.'))
             return
         destinations = [f"{i+1:02d} {name.get().strip()}" for i, (enabled, name, _) in enumerate(self.channels)
                         if enabled.get() and self.channel_selectors[i].get() == source]
         label = self.source_labels.get(source) or source
-        self.matrix_detail.set(f"{label} → " + (", ".join(destinations) if destinations else "Sem destino ativo"))
+        self.matrix_detail.set(f"{label} → " + (", ".join(destinations) if destinations else tr('Sem destino ativo')))
 
     def rename_matrix_source(self):
         rows = self.matrix_table.selection()
@@ -581,7 +596,7 @@ class Shout:
             selector.set(source)
             enabled.set(True)
         self.matrix_undo = (idx, previous, (selector.get(), enabled.get()))
-        self.log_matrix_route(idx, source, "Ligação ativada" if enabled.get() else "Ligação retirada")
+        self.log_matrix_route(idx, source, tr('Ligação ativada') if enabled.get() else tr('Ligação retirada'))
         self.update_active_channels()
 
     def apply_routing_lock(self):
@@ -589,7 +604,7 @@ class Shout:
         for selector in self.channel_selectors:
             selector.configure(state="disabled" if locked else "readonly")
         self.update_active_channels()
-        self.status.set("Encaminhamento bloqueado." if locked else "Encaminhamento desbloqueado.")
+        self.status.set(tr('Encaminhamento bloqueado.') if locked else tr('Encaminhamento desbloqueado.'))
 
     def undo_matrix_route(self):
         if self.routing_locked.get() or self.matrix_undo is None:
@@ -599,11 +614,11 @@ class Shout:
         selector = self.channel_selectors[idx]
         enabled = self.channels[idx][0]
         if (selector.get(), enabled.get()) != current or previous[0] and previous[0] not in self.input_options:
-            self.status.set("A ligação anterior já não está disponível para desfazer.")
+            self.status.set(tr('A ligação anterior já não está disponível para desfazer.'))
             return
         selector.set(previous[0])
         enabled.set(previous[1])
-        self.log_matrix_route(idx, previous[0], "Alteração desfeita")
+        self.log_matrix_route(idx, previous[0], tr('Alteração desfeita'))
         self.update_active_channels()
 
     def log_matrix_route(self, idx, source, action):
@@ -613,14 +628,14 @@ class Shout:
 
     def open_matrix_log(self):
         window = tk.Toplevel(self.matrix_window)
-        window.title("Team Duck SHOUT · Registo de ligações")
+        window.title(tr('Team Duck SHOUT · Registo de ligações'))
         window.geometry("760x330")
         display = tk.Text(window, wrap="word", padx=12, pady=12, **self.editor_colors)
         scroll = ttk.Scrollbar(window, command=display.yview)
         scroll.pack(side="right", fill="y")
         display.configure(yscrollcommand=scroll.set)
         display.pack(fill="both", expand=True)
-        display.insert("1.0", "\n".join(self.matrix_events) or "Ainda não há alterações nesta sessão.")
+        display.insert("1.0", "\n".join(self.matrix_events) or tr('Ainda não há alterações nesta sessão.'))
         display.configure(state="disabled")
         display.see("end")
 
@@ -634,17 +649,19 @@ class Shout:
         if self.stop_event:
             self.stop_event.set()
             self.start_button.configure(state="disabled")
-            self.status.set("A fechar a captação e a transcrever as últimas frases…")
+            self.status.set(tr('A fechar a captação e a transcrever as últimas frases…'))
             return
         if not self.active_routes:
-            messagebox.showinfo("Team Duck SHOUT", "Ativa pelo menos um canal.")
+            messagebox.showinfo("Team Duck SHOUT", tr('Ativa pelo menos um canal.'))
             return
         self.stop_event = threading.Event()
-        self.start_button.configure(text="Parar")
+        self.start_button.configure(text=tr('Parar'))
         self.refresh_button.configure(state="disabled")
+        self.speech.configure(state="disabled")
+        self.spoken_code=lang.LANGS[self.speech.current()]
         self.model_selector.configure(state="disabled")
-        model_name = RECOGNITION_MODELS[self.model_selector.get()]
-        self.status.set(f"A preparar {self.model_selector.get()}. O primeiro arranque descarrega o modelo.")
+        model_name = RECOGNITION_MODELS[self.model_keys[self.model_selector.current()]]
+        self.status.set(tr('A preparar {}. O primeiro arranque descarrega o modelo.', self.model_selector.get()))
         threading.Thread(target=self.capture, args=(self.stop_event, model_name), daemon=True).start()
 
     def capture(self, stop, model_name):
@@ -679,7 +696,7 @@ class Shout:
                 except queue.Full:
                     if now - last_queue_warning >= 3:
                         last_queue_warning = now
-                        self.events.put(("status", "A captação perdeu áudio. Reduz os canais ativos ou escolhe Small."))
+                        self.events.put(("status", tr('A captação perdeu áudio. Reduz os canais ativos ou escolhe Small.')))
             return callback
 
         def send(idx, generation):
@@ -687,7 +704,7 @@ class Shout:
                 try:
                     jobs.put_nowait((generation, idx, started[idx], rates[idx], np.concatenate(phrases[idx])))
                 except queue.Full:
-                    self.events.put(("status", "Transcrição sobrecarregada. Algumas frases perderam-se."))
+                    self.events.put(("status", tr('Transcrição sobrecarregada. Algumas frases perderam-se.')))
             phrases[idx].clear()
             silence[idx] = 0
             preroll[idx].clear()
@@ -713,17 +730,17 @@ class Shout:
                     peak = float(np.max(np.abs(pcm)))
                     if 0 < peak < .65:
                         pcm *= min(.65 / peak, 12)
-                    options = dict(language="pt", translate=False, no_context=True)
+                    options = dict(language=self.spoken_code, translate=False, no_context=True)
                     terms = tuple(dict.fromkeys((*self.alert_terms, *reversed(self.vocab_terms))))
                     prompt = ", ".join(terms)[:400].strip(", ")
                     if prompt:
-                        options["initial_prompt"] = f"Conversa em português de Portugal. Termos técnicos: {prompt}."
+                        options["initial_prompt"] = f"{lang.PROMPTS[self.spoken_code]}: {prompt}."
                     segments = self.model.transcribe(pcm, **options)
                     sentence = " ".join(segment.text.strip() for segment in segments).strip()
                     if sentence:
                         self.events.put(("line", generation, idx, timestamp, sentence))
                 except Exception as error:
-                    self.events.put(("status", f"Erro de transcrição: {error}"))
+                    self.events.put(("status", tr('Erro de transcrição: {}', error)))
 
         decoder = None
         generation = self.generation
@@ -739,7 +756,7 @@ class Shout:
                 return
             decoder = threading.Thread(target=decode, daemon=True)
             decoder.start()
-            self.events.put(("status", "Captação em curso. Podes mudar a entrada de cada canal."))
+            self.events.put(("status", tr('Captação em curso. Podes mudar a entrada de cada canal.')))
             while not stop.is_set():
                 desired = {idx: (device, port) for idx, device, port in self.active_routes}
                 if generation != self.generation:
@@ -766,7 +783,7 @@ class Shout:
                             send(idx, generation)
                     reported_errors.add(device)
                     next_retry[device] = now + 2
-                    self.events.put(("status", f'Sem ligação a {self.devices[device]["name"]}. A tentar recuperar.'))
+                    self.events.put(("status", tr('Sem ligação a {}. A tentar recuperar.', self.devices[device]['name'])))
                 for device in requested_devices - streams.keys():
                     if now < next_retry.get(device, 0):
                         continue
@@ -775,7 +792,7 @@ class Shout:
                     try:
                         current = sd.query_devices(device)
                         if current["name"] != info["name"] or current["max_input_channels"] != info["max_input_channels"]:
-                            raise sd.PortAudioError("O dispositivo mudou de posição. Atualiza as entradas.")
+                            raise sd.PortAudioError(tr('O dispositivo mudou de posição. Atualiza as entradas.'))
                         rate = round(current["default_samplerate"])
                         stream = sd.InputStream(device=device, channels=info["max_input_channels"],
                                                 samplerate=rate, blocksize=round(rate * .08),
@@ -786,14 +803,14 @@ class Shout:
                         next_retry.pop(device, None)
                         if device in reported_errors:
                             reported_errors.discard(device)
-                            self.events.put(("status", f'Entrada recuperada: {info["name"]}.'))
+                            self.events.put(("status", tr('Entrada recuperada: {}.', info['name'])))
                     except sd.PortAudioError as error:
                         if stream is not None:
                             close_input(stream)
                         next_retry[device] = now + 3
                         if device not in reported_errors:
                             reported_errors.add(device)
-                            self.events.put(("status", f'Entrada indisponível: {info["name"]}. A tentar recuperar. {error}'))
+                            self.events.put(("status", tr('Entrada indisponível: {}. A tentar recuperar. {}', info['name'], error)))
                 try:
                     packet_generation, device, rate, active, audio, timestamp = packets.get(timeout=.12)
                 except queue.Empty:
@@ -851,10 +868,10 @@ class Shout:
 
     def test_alert(self):
         if not self.alert_terms:
-            messagebox.showinfo("Team Duck SHOUT", "Escreve pelo menos uma palavra de alerta.")
+            messagebox.showinfo("Team Duck SHOUT", tr('Escreve pelo menos uma palavra de alerta.'))
             return
-        self.remote.add(dt.datetime.now().strftime("%H:%M:%S"), -1, "Teste de alerta", "#edcd92", self.alert_terms[0], True)
-        self.pending.insert(0, ("Teste de alerta", "#edcd92", self.alert_terms[0]))
+        self.remote.add(dt.datetime.now().strftime("%H:%M:%S"), -1, tr('Teste de alerta'), "#edcd92", self.alert_terms[0], True)
+        self.pending.insert(0, (tr('Teste de alerta'), "#edcd92", self.alert_terms[0]))
         self.alert_until = 0
 
     def append_chat(self, timestamp, label, color, sentence, channel=-1, alarm=False):
@@ -879,7 +896,7 @@ class Shout:
             return
         window = tk.Toplevel(self.root)
         self.gpi_window = window
-        window.title("Team Duck SHOUT · GPI / Sinais")
+        window.title(tr('Team Duck SHOUT · GPI / Sinais'))
         window.geometry("860x490")
         window.minsize(630, 400)
         window.protocol("WM_DELETE_WINDOW", self.close_gpi)
@@ -887,7 +904,7 @@ class Shout:
         frame.pack(fill="both", expand=True)
         network = ttk.Frame(frame)
         network.pack(fill="x", pady=(0, 10))
-        ttk.Label(network, text="Porta OSC / UDP").pack(side="left")
+        ttk.Label(network, text=tr('Porta OSC / UDP')).pack(side="left")
         self.gpi_port_input = tk.StringVar(value=str(self.gpi_port))
         ttk.Entry(network, textvariable=self.gpi_port_input, width=7).pack(side="left", padx=6)
         self.gpi_receive_button = ttk.Button(network, command=self.toggle_gpi)
@@ -900,12 +917,12 @@ class Shout:
         host, port, callback = self.rrcs_settings
         self.rrcs_fields = (tk.StringVar(value=host), tk.StringVar(value=str(port)),
                             tk.StringVar(value=str(callback)))
-        for caption, variable, width in zip(("IP servidor", "TCP servidor", "TCP do Mac"), self.rrcs_fields, (13, 6, 6)):
+        for caption, variable, width in zip((tr('IP servidor'), tr('TCP servidor'), tr('TCP do Mac')), self.rrcs_fields, (13, 6, 6)):
             ttk.Label(riedel, text=caption).pack(side="left", padx=(7, 2))
             ttk.Entry(riedel, textvariable=variable, width=width).pack(side="left")
         self.rrcs_button = ttk.Button(riedel, command=self.toggle_rrcs)
         self.rrcs_button.pack(side="left", padx=6)
-        self.rrcs_status = tk.StringVar(value="Ligado" if self.rrcs_connected else "Desligado")
+        self.rrcs_status = tk.StringVar(value=tr('Ligado') if self.rrcs_connected else tr('Desligado'))
         ttk.Label(riedel, textvariable=self.rrcs_status).pack(side="left")
         self.refresh_rrcs_button()
         fields = ttk.Frame(frame)
@@ -915,14 +932,14 @@ class Shout:
         self.gpi_message = tk.StringVar()
         self.gpi_channel = tk.StringVar()
         for row, (caption, variable) in enumerate((
-            ("Endereço do sinal", self.gpi_address), ("IP de origem (opcional)", self.gpi_sender),
-            ("Mensagem do alerta", self.gpi_message),
+            (tr('Endereço do sinal'), self.gpi_address), (tr('IP de origem (opcional)'), self.gpi_sender),
+            (tr('Mensagem do alerta'), self.gpi_message),
         )):
             ttk.Label(fields, text=caption).grid(row=row, column=0, sticky="w", padx=(0, 6), pady=2)
             ttk.Entry(fields, textvariable=variable).grid(row=row, column=1, sticky="ew", pady=2)
         fields.columnconfigure(1, weight=1)
-        ttk.Button(fields, text="Aprender sinal", command=self.learn_gpi).grid(row=0, column=2, padx=6)
-        ttk.Label(fields, text="Canal no chat").grid(row=3, column=0, sticky="w", pady=2)
+        ttk.Button(fields, text=tr('Aprender sinal'), command=self.learn_gpi).grid(row=0, column=2, padx=6)
+        ttk.Label(fields, text=tr('Canal no chat')).grid(row=3, column=0, sticky="w", pady=2)
         destinations = [f"{i+1:02d} {name.get().strip()}" for i, (_, name, _) in enumerate(self.channels)]
         self.gpi_dest = ttk.Combobox(fields, textvariable=self.gpi_channel,
                                      values=destinations, state="readonly")
@@ -930,15 +947,15 @@ class Shout:
         self.gpi_dest.current(0)
         controls = ttk.Frame(frame)
         controls.pack(fill="x", pady=(0, 8))
-        ttk.Button(controls, text="Guardar regra", command=self.save_gpi_rule).pack(side="left")
-        ttk.Button(controls, text="Testar", command=self.test_gpi).pack(side="left", padx=6)
-        ttk.Button(controls, text="Retirar regra", command=self.remove_gpi_rule).pack(side="left")
+        ttk.Button(controls, text=tr('Guardar regra'), command=self.save_gpi_rule).pack(side="left")
+        ttk.Button(controls, text=tr('Testar'), command=self.test_gpi).pack(side="left", padx=6)
+        ttk.Button(controls, text=tr('Retirar regra'), command=self.remove_gpi_rule).pack(side="left")
         table_frame = ttk.Frame(frame)
         table_frame.pack(fill="both", expand=True)
         self.gpi_table = ttk.Treeview(table_frame, show="headings", selectmode="browse",
                                       columns=("address", "sender", "channel", "message"))
-        for key, title, width in (("address","Endereço OSC",160), ("sender","Origem",100),
-                                  ("channel","Canal",120), ("message","Mensagem",260)):
+        for key, title, width in (("address",tr('Endereço OSC'),160), ("sender",tr('Origem'),100),
+                                  ("channel",tr('Canal'),120), ("message",tr('Mensagem'),260)):
             self.gpi_table.heading(key, text=title)
             self.gpi_table.column(key, width=width)
         scroll = ttk.Scrollbar(table_frame, command=self.gpi_table.yview)
@@ -957,12 +974,12 @@ class Shout:
         if self.gpi_window is None:
             return
         listening = self.gpi.socket is not None
-        self.gpi_receive_button.configure(text="Parar receção" if listening else "Iniciar receção")
-        self.gpi_status.set(f"À escuta na porta {self.gpi_port}" if listening else "Receção parada")
+        self.gpi_receive_button.configure(text=tr('Parar receção') if listening else tr('Iniciar receção'))
+        self.gpi_status.set(tr('À escuta na porta {}', self.gpi_port) if listening else tr('Receção parada'))
         self.gpi_table.delete(*self.gpi_table.get_children())
         for address, (idx, message, sender) in self.gpi_rules.items():
             name = self.channels[idx][1].get().strip()
-            self.gpi_table.insert("", "end", iid=address, values=(address, sender or "Qualquer IP",
+            self.gpi_table.insert("", "end", iid=address, values=(address, sender or tr('Qualquer IP'),
                                                                   f"{idx+1:02d} {name}", message))
 
     def toggle_gpi(self):
@@ -973,11 +990,11 @@ class Shout:
             try:
                 port = int(self.gpi_port_input.get())
                 if not 1024 <= port <= 65535:
-                    raise ValueError("A porta tem de estar entre 1024 e 65535.")
+                    raise ValueError(tr('A porta tem de estar entre 1024 e 65535.'))
                 self.gpi.start(port)
                 self.gpi_port = port
             except (ValueError, OSError) as error:
-                messagebox.showerror("Receção OSC", str(error), parent=self.gpi_window)
+                messagebox.showerror(tr('Receção OSC'), str(error), parent=self.gpi_window)
                 return
         self.refresh_gpi_ui()
 
@@ -986,7 +1003,7 @@ class Shout:
             self.toggle_gpi()
         if self.gpi.socket is not None or self.rrcs_connected:
             self.gpi_learning = True
-            self.gpi_status.set("À espera de um sinal ativo…")
+            self.gpi_status.set(tr('À espera de um sinal ativo…'))
 
     def read_gpi_rule(self):
         address = self.gpi_address.get().strip()
@@ -994,14 +1011,14 @@ class Shout:
         sender = self.gpi_sender.get().strip()
         idx = self.gpi_dest.current()
         if not ADDRESS.fullmatch(address) or not message or not 0 <= idx < len(self.channels):
-            messagebox.showerror("Regra GPI", "Define um endereço OSC, um canal e uma mensagem.",
+            messagebox.showerror(tr('Regra GPI'), tr('Define um endereço OSC, um canal e uma mensagem.'),
                                  parent=self.gpi_window)
             return None
         try:
             if sender:
                 sender = str(IPv4Address(sender))
         except ValueError:
-            messagebox.showerror("Regra GPI", "Introduz um endereço IPv4 válido ou deixa o campo vazio.",
+            messagebox.showerror(tr('Regra GPI'), tr('Introduz um endereço IPv4 válido ou deixa o campo vazio.'),
                                  parent=self.gpi_window)
             return None
         return address, (idx, message, sender)
@@ -1044,7 +1061,7 @@ class Shout:
             self.gpi.stop()
             self.gpi_learning = False
             self.refresh_gpi_ui()
-            self.status.set(f"Receção OSC interrompida. {error}")
+            self.status.set(tr('Receção OSC interrompida. {}', error))
         if self.rrcs_connected:
             for sender, address, high in self.rrcs.poll():
                 self.process_gpi(sender, address, high)
@@ -1057,7 +1074,7 @@ class Shout:
             self.gpi_learning = False
             self.gpi_address.set(address)
             self.gpi_sender.set(sender)
-            self.gpi_status.set(f"Sinal aprendido · {address}")
+            self.gpi_status.set(tr('Sinal aprendido · {}', address))
         elif rising:
             self.emit_gpi(rule)
 
@@ -1070,7 +1087,7 @@ class Shout:
                 host, port, callback = (var.get().strip() for var in self.rrcs_fields)
                 settings = (str(IPv4Address(host)), int(port), int(callback))
                 if not 1 <= settings[1] <= 65535 or not 1024 <= settings[2] <= 65535:
-                    raise ValueError("Verifica as portas TCP do servidor e do Mac.")
+                    raise ValueError(tr('Verifica as portas TCP do servidor e do Mac.'))
             except ValueError as error:
                 messagebox.showerror("Riedel RRCS", str(error), parent=self.gpi_window)
                 return
@@ -1086,7 +1103,7 @@ class Shout:
                 result = f"Callback {address}:{port}"
             else:
                 self.rrcs.stop()
-                result = "Desligado"
+                result = tr('Desligado')
             self.events.put(("rrcs", connecting, result))
         except Exception as error:
             self.events.put(("rrcs", False, f"RRCS: {error}"))
@@ -1094,15 +1111,15 @@ class Shout:
     def refresh_rrcs_button(self):
         if self.gpi_window is None:
             return
-        self.rrcs_button.configure(text="Desligar" if self.rrcs_connected else "Ligar",
+        self.rrcs_button.configure(text=tr('Desligar') if self.rrcs_connected else tr('Ligar'),
                                    state="disabled" if self.rrcs_busy else "normal")
         if self.rrcs_busy:
-            self.rrcs_status.set("A configurar…")
+            self.rrcs_status.set(tr('A configurar…'))
 
     def emit_gpi(self, rule, test=False):
         idx, message, _ = rule
         _, name, color = self.channels[idx]
-        label = f"{'Teste GPI' if test else 'GPI'} · {name.get().strip() or f'Canal {idx+1}'}"
+        label = f"{tr('Teste GPI') if test else 'GPI'} · {name.get().strip() or f'Canal {idx+1}'}"
         self.append_chat(time.time(), label, color.get(), message, idx, True)
         self.pending.append((label, color.get(), message))
 
@@ -1119,16 +1136,16 @@ class Shout:
             return
         self.checking = True
         self.manual_check = manual
-        self.update_button.configure(text="↻ A verificar…")
+        self.update_button.configure(text=tr('↻ A verificar…'))
         threading.Thread(target=self.download_update, daemon=True).start()
 
     def ask_update(self):
         version = self.prepared_update[3]
-        self.install_on_exit = messagebox.askyesno("Atualizar SHOUT",
-            f"Versão instalada — {VERSION} (revisão {BUILD})\nRevisão disponível — {version}\n\nInstalar ao fechar o SHOUT? Escolhe Não para manter a versão {VERSION}.",
+        self.install_on_exit = messagebox.askyesno(tr('Atualizar SHOUT'),
+            tr('Versão instalada — {} (revisão {})\nRevisão disponível — {}\n\nInstalar ao fechar o SHOUT? Escolhe Não para manter a versão {}.', VERSION, BUILD, version, VERSION),
             default="no", parent=self.root)
         self.root.title(f"Team Duck SHOUT {VERSION}" + (f" · Instalar {version} ao sair" if self.install_on_exit else ""))
-        self.update_button.configure(text=f"↻ {version} ao sair" if self.install_on_exit else f"↻ Atualizar · {version}")
+        self.update_button.configure(text=tr('↻ {} ao sair', version) if self.install_on_exit else tr('↻ Atualizar · {}', version))
 
     def download_update(self):
         try:
@@ -1156,16 +1173,16 @@ class Shout:
                 self.prepared_update, error = payload
                 self.checking = False
                 if self.prepared_update:
-                    self.update_button.configure(text=f"↻ Atualizar · {self.prepared_update[3]}")
+                    self.update_button.configure(text=tr('↻ Atualizar · {}', self.prepared_update[3]))
                     if self.manual_check:
                         self.ask_update()
                 else:
-                    self.update_button.configure(text="↻ Atualizar")
+                    self.update_button.configure(text=tr('↻ Atualizar'))
                     if self.manual_check:
                         if error:
-                            messagebox.showerror("Não foi possível atualizar", error, parent=self.root)
+                            messagebox.showerror(tr('Não foi possível atualizar'), error, parent=self.root)
                         else:
-                            messagebox.showinfo("SHOUT", f"Versão {VERSION} · Revisão {BUILD}\nO SHOUT está atualizado.", parent=self.root)
+                            messagebox.showinfo("SHOUT", tr('Versão {} · Revisão {}\nO SHOUT está atualizado.', VERSION, BUILD), parent=self.root)
                     else:
                         self.root.after(6 * 60 * 60 * 1000, self.check_update)
             elif kind == "rrcs":
@@ -1181,13 +1198,14 @@ class Shout:
             elif kind in ("status", "error"):
                 self.status.set(payload[0])
                 if kind == "error":
-                    messagebox.showerror("Erro de áudio", payload[0])
+                    messagebox.showerror(tr('Erro de áudio'), payload[0])
             elif kind == "stopped":
                 self.stop_event = None
-                self.start_button.configure(text="Iniciar", state="normal")
+                self.start_button.configure(text=tr('Iniciar'), state="normal")
                 self.refresh_button.configure(state="normal")
+                self.speech.configure(state="readonly")
                 self.model_selector.configure(state="readonly")
-                self.status.set("Captação parada.")
+                self.status.set(tr('Captação parada.'))
                 if self.exit_choice is not None:
                     self.finish_exit()
                     if self.exit_choice is not None:
@@ -1245,6 +1263,7 @@ class Shout:
 
     def save_settings(self):
         data = self.settings_data()
+        data.update(interface=lang.current, speech=lang.LANGS[self.speech.current()])
         signature = json.dumps(data, ensure_ascii=False, sort_keys=True)
         if signature != self.saved_settings:
             self.write_json(self.settings_path, data)
@@ -1254,7 +1273,7 @@ class Shout:
         try:
             self.save_settings()
         except OSError as error:
-            self.status.set(f"Erro ao guardar definições: {error}")
+            self.status.set(tr('Erro ao guardar definições: {}', error))
         self.root.after(2000, self.autosave)
 
     def restore_settings(self):
@@ -1262,20 +1281,24 @@ class Shout:
         self.saved_settings = None
         if self.settings_path.exists():
             try:
-                self.apply_settings(json.loads(self.settings_path.read_text(encoding="utf-8")))
+                data=json.loads(self.settings_path.read_text(encoding="utf-8"))
+                self.apply_settings(data)
+                if data.get("speech") in lang.LANGS:
+                    self.speech.current(lang.LANGS.index(data["speech"]))
+                lang.switch(self,data.get("interface","pt"))
             except (OSError, ValueError, TypeError) as error:
-                self.status.set(f"Erro ao recuperar definições: {error}")
+                self.status.set(tr('Erro ao recuperar definições: {}', error))
         self.root.after(2000, self.autosave)
 
     def apply_settings(self, data, keep_inputs=False):
         if not isinstance(data, dict):
-            raise ValueError("Preset inválido.")
+            raise ValueError(tr('Preset inválido.'))
         patch = data.get("patch")
         if not isinstance(patch, dict) or patch.get("version") != 1:
-            raise ValueError("Formato de preset desconhecido.")
+            raise ValueError(tr('Formato de preset desconhecido.'))
         rows = patch.get("channels")
         if not isinstance(rows, list) or len(rows) != len(self.channels) or not all(isinstance(row, dict) for row in rows):
-            raise ValueError("Preset com canais inválidos.")
+            raise ValueError(tr('Preset com canais inválidos.'))
         if keep_inputs:
             current = self.patch_data()
             patch = dict(patch, source_labels=current["source_labels"],
@@ -1288,32 +1311,32 @@ class Shout:
             self.apply_routing_lock()
 
     def save_preset(self):
-        target = filedialog.asksaveasfilename(title="Guardar preset", defaultextension=".json",
+        target = filedialog.asksaveasfilename(title=tr('Guardar preset'), defaultextension=".json",
             initialfile="SHOUT_Preset.json", filetypes=[("Preset SHOUT", "*.json")])
         if target:
             try:
                 self.write_json(Path(target), self.settings_data())
-                self.status.set(f"Preset guardado · {Path(target).stem}")
+                self.status.set(tr('Preset guardado · {}', Path(target).stem))
             except OSError as error:
-                messagebox.showerror("Erro ao guardar preset", str(error))
+                messagebox.showerror(tr('Erro ao guardar preset'), str(error))
 
     def load_preset(self):
-        target = filedialog.askopenfilename(title="Carregar preset", filetypes=[("Preset SHOUT", "*.json")])
+        target = filedialog.askopenfilename(title=tr('Carregar preset'), filetypes=[("Preset SHOUT", "*.json")])
         if not target:
             return
         keep = self.routing_locked.get()
         if not keep:
-            keep = messagebox.askyesnocancel("Carregar preset",
-                "Manter as entradas e canais ativos atuais?\n\nSim — manter o patch atual.\nNão — usar as ligações do preset.",
+            keep = messagebox.askyesnocancel(tr('Carregar preset'),
+                tr('Manter as entradas e canais ativos atuais?\n\nSim — manter o patch atual.\nNão — usar as ligações do preset.'),
                 parent=self.root)
             if keep is None:
                 return
         try:
             data = json.loads(Path(target).read_text(encoding="utf-8"))
             self.apply_settings(data, keep)
-            self.status.set(f"Preset · {Path(target).stem} · " + ("Patch atual mantido" if keep else self.status.get()))
+            self.status.set(f"Preset · {Path(target).stem} · " + (tr('Patch atual mantido') if keep else self.status.get()))
         except (OSError, ValueError, TypeError) as error:
-            messagebox.showerror("Erro ao carregar preset", str(error))
+            messagebox.showerror(tr('Erro ao carregar preset'), str(error))
 
     def patch_data(self):
         return {
@@ -1338,11 +1361,11 @@ class Shout:
         try:
             Path(target).write_text(json.dumps(self.patch_data(), ensure_ascii=False, indent=2), encoding="utf-8")
         except OSError as error:
-            messagebox.showerror("Erro ao guardar patch", str(error))
+            messagebox.showerror(tr('Erro ao guardar patch'), str(error))
 
     def load_patch(self):
         if self.routing_locked.get():
-            self.status.set("Desbloqueia o encaminhamento antes de abrir outro patch.")
+            self.status.set(tr('Desbloqueia o encaminhamento antes de abrir outro patch.'))
             return
         target = filedialog.askopenfilename(filetypes=[("Patch SHOUT", "*.json")])
         if not target:
@@ -1350,25 +1373,25 @@ class Shout:
         try:
             patch = json.loads(Path(target).read_text(encoding="utf-8"))
             if not isinstance(patch, dict) or patch.get("version") != 1 or not isinstance(patch.get("channels"), list):
-                raise ValueError("Patch inválido.")
-            only = messagebox.askyesnocancel("Abrir patch", "Alterar apenas as ligações e os canais ativos?\n\nSim — manter definições.\nNão — abrir o patch completo.", parent=self.root)
+                raise ValueError(tr('Patch inválido.'))
+            only = messagebox.askyesnocancel(tr('Abrir patch'), tr('Alterar apenas as ligações e os canais ativos?\n\nSim — manter definições.\nNão — abrir o patch completo.'), parent=self.root)
             if only is None:
                 return
             if only:
                 rows = patch["channels"]
                 if not all(isinstance(row, dict) and isinstance(row.get("input", ""), str) for row in rows):
-                    raise ValueError("Ligações inválidas.")
+                    raise ValueError(tr('Ligações inválidas.'))
                 for i, row in enumerate(rows[:len(self.channels)]):
                     source = self.resolve_input(row.get("input", ""))
                     self.channel_selectors[i].set(source)
                     self.channels[i][0].set(bool(source) and row.get("active") is True)
                 self.matrix_undo = None
                 self.update_active_channels()
-                self.status.set("Ligações do patch aplicadas.")
+                self.status.set(tr('Ligações do patch aplicadas.'))
             else:
                 self.apply_patch(patch)
         except (OSError, ValueError) as error:
-            messagebox.showerror("Erro ao abrir patch", str(error))
+            messagebox.showerror(tr('Erro ao abrir patch'), str(error))
             return
     def resolve_input(self, source):
         if not source or source in self.input_options:
@@ -1380,10 +1403,10 @@ class Shout:
 
     def apply_patch(self, patch):
         if not isinstance(patch, dict) or patch.get("version") != 1:
-            raise ValueError("Formato de patch desconhecido.")
+            raise ValueError(tr('Formato de patch desconhecido.'))
         channels = patch.get("channels")
         if not isinstance(channels, list) or not all(isinstance(row, dict) for row in channels):
-            raise ValueError("O patch contém canais inválidos.")
+            raise ValueError(tr('O patch contém canais inválidos.'))
         self.gpi_learning = False
         self.gpi.edges.clear()
         port = patch.get("gpi_port", 9000)
@@ -1435,7 +1458,7 @@ class Shout:
             widget.edit_modified(True)
             update()
         self.update_active_channels()
-        self.status.set(f"Patch aberto. Entradas indisponíveis: {missing}." if missing else "Patch aberto.")
+        self.status.set(tr('Patch aberto. Entradas indisponíveis: {}.', missing) if missing else tr('Patch aberto.'))
 
     def session_json(self):
         return json.dumps({
@@ -1447,12 +1470,12 @@ class Shout:
         try:
             session = json.loads(self.session_file.read_text(encoding="utf-8"))
             if not isinstance(session, dict) or not isinstance(session.get("chat"), list):
-                raise ValueError("Formato de sessão desconhecido.")
+                raise ValueError(tr('Formato de sessão desconhecido.'))
             self.apply_patch(session.get("patch"))
         except FileNotFoundError:
             return
         except (OSError, ValueError):
-            self.status.set("Não foi possível recuperar a última sessão guardada.")
+            self.status.set(tr('Não foi possível recuperar a última sessão guardada.'))
             return
         if type(session.get("animations")) is bool:
             self.animations.set(session["animations"])
@@ -1464,7 +1487,7 @@ class Shout:
             self.history.append((clock, label, message))
             channel = label.split(" · ", 1)[-1] if label.startswith(("GPI · ", "Teste GPI · ")) else label
             self.render_chat(clock, label, colors.get(channel, "#edcd92"), message)
-        self.status.set("Última sessão guardada recuperada.")
+        self.status.set(tr('Última sessão guardada recuperada.'))
 
     def request_exit(self):
         if self.exit_choice is not None:
@@ -1477,7 +1500,7 @@ class Shout:
             return
         dialog = tk.Toplevel(self.root)
         self.close_dialog = dialog
-        dialog.title("Fechar a SHOUT")
+        dialog.title(tr('Fechar a SHOUT'))
         dialog.transient(self.root)
         dialog.grab_set()
         dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
@@ -1485,10 +1508,10 @@ class Shout:
         dialog.bind("<Escape>", lambda _: dialog.destroy())
         frame = ttk.Frame(dialog, padding=18, style="Panel.TFrame")
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="Guardar o chat antes de sair?", style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(frame, text="As definições e o patch são guardados automaticamente.",
+        ttk.Label(frame, text=tr('Guardar o chat antes de sair?'), style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(frame, text=tr('As definições e o patch são guardados automaticamente.'),
                   wraplength=430).pack(anchor="w", pady=(8, 15))
-        for label, choice in (("Cancelar", None), ("Sair sem guardar o chat", "discard"), ("Guardar e sair", "save")):
+        for label, choice in ((tr('Cancelar'), None), (tr('Sair sem guardar o chat'), "discard"), (tr('Guardar e sair'), "save")):
             ttk.Button(frame, text=label, style="Accent.TButton" if choice == "save" else "TButton",
                        command=lambda selected=choice: self.confirm_exit(dialog, selected)).pack(side="right", padx=(6, 0))
 
@@ -1504,14 +1527,14 @@ class Shout:
         else:
             self.stop_event.set()
             self.start_button.configure(state="disabled")
-            self.status.set("A terminar a captação antes de fechar…")
+            self.status.set(tr('A terminar a captação antes de fechar…'))
 
     def finish_exit(self):
         try:
             self.save_settings()
         except OSError as error:
             self.exit_choice = None
-            messagebox.showerror("Erro ao guardar definições", str(error), parent=self.root)
+            messagebox.showerror(tr('Erro ao guardar definições'), str(error), parent=self.root)
             return
         if self.exit_choice == "save":
             temporary = None
@@ -1526,7 +1549,7 @@ class Shout:
                 if temporary is not None:
                     temporary.unlink(missing_ok=True)
                 self.exit_choice = None
-                messagebox.showerror("Não foi possível guardar a sessão", str(error), parent=self.root)
+                messagebox.showerror(tr('Não foi possível guardar a sessão'), str(error), parent=self.root)
                 return
         self.root.destroy()
 
@@ -1543,20 +1566,20 @@ class Shout:
 
     def export(self):
         target = filedialog.asksaveasfilename(defaultextension=".txt",
-            initialfile=f"SHOUT_{dt.date.today()}.txt", filetypes=[("Texto", "*.txt"), ("CSV", "*.csv")])
+            initialfile=f"SHOUT_{dt.date.today()}.txt", filetypes=[(tr('Texto'), "*.txt"), ("CSV", "*.csv")])
         if target:
             try:
                 if Path(target).suffix.lower() == ".csv":
                     with Path(target).open("w", encoding="utf-8-sig", newline="") as output:
                         writer = csv.writer(output, delimiter=";")
-                        writer.writerow(("Hora", "Canal", "Mensagem"))
+                        writer.writerow((tr('Hora'), tr('Canal'), tr('Mensagem')))
                         writer.writerows(tuple("'" + value if value.lstrip().startswith(("=", "+", "-", "@"))
                                                else value for value in row) for row in self.history)
                 else:
                     Path(target).write_text("\n".join("  ".join(row) for row in self.history) + "\n",
                                             encoding="utf-8")
             except OSError as error:
-                messagebox.showerror("Erro ao exportar", str(error))
+                messagebox.showerror(tr('Erro ao exportar'), str(error))
 
 
 if __name__ == "__main__":
@@ -1594,3 +1617,4 @@ if __name__ == "__main__":
             if sys.platform == "win32":
                 messagebox.showerror("Atualização SHOUT", str(error))
             print(f"Não foi possível instalar a atualização: {error}", file=sys.stderr)
+

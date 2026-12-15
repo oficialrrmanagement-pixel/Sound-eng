@@ -8,8 +8,8 @@ import sys
 import tempfile
 from updater import API, PREFIX, open_secure
 
-DISPLAY_VERSION = "13.3"
-VERSION = 6
+DISPLAY_VERSION = "13.4"
+VERSION = 7
 
 def prepare_update():
     if not getattr(sys, 'frozen', False):
@@ -56,3 +56,4 @@ def install_update(prepared):
     if path.stat().st_size != size or checksum(path) != expected:
         raise OSError('O instalador foi alterado.')
     subprocess.Popen([str(path), '/NORESTART', '/SP-'], cwd=str(path.parent))
+

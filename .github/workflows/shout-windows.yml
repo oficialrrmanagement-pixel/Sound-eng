@@ -61,4 +61,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create shout-win-v6 Team-Duck-SHOUT-Windows-x64-6.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Team Duck SHOUT 13.3 · Windows x64 Beta 6' --notes 'SHOUT Remote para iPad via QR Code local e link por internet. Arranque com Precisão · Medium. Instalador de teste sem assinatura digital. Requer internet para obter o modelo de voz na primeira utilização. Testar antes de usar em concerto.'
+          gh release create shout-win-v7 Team-Duck-SHOUT-Windows-x64-7.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Team Duck SHOUT 13.4 · Windows x64 Beta 7' --notes 'Interface, Remote e reconhecimento de voz em português, inglês, espanhol e francês. Arranque com Precisão · Medium. Instalador de teste sem assinatura digital. Requer internet para obter o modelo de voz na primeira utilização. Testar antes de usar em concerto.'
+
