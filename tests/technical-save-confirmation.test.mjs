@@ -81,3 +81,8 @@ test('failed invite request retains contact details and does not show success',a
  const x=await setup({url:'/?registo=1',invoke:async()=>({error:{message:'unavailable'}})});
  try{x.fillRegister();x.q('registerInviteRequest').click();await wait();assert(!x.q('registerScreen').classList.contains('hidden'));assert.equal(x.q('registerName').value,'Técnico');assert.match(x.q('registerError').textContent,/Não foi possível guardar/);assert.equal(x.q('loginNotice').textContent,'');}finally{x.close()}
 });
+
+test('manual confirmation opens with token in memory and activates only on server acknowledgement',async()=>{
+ const token='c'.repeat(64);const x=await setup({url:'/#tdConfirm='+token,invoke:async()=>({data:{ok:true,active:true,email:'new@example.invalid'}})});
+ try{assert(!x.q('manualConfirmScreen').classList.contains('hidden'));assert.equal(x.w.location.hash,'');x.q('manualConfirmPassword').value=x.q('manualConfirmPassword2').value='Password9';x.submit('manualConfirmForm');await wait();assert.equal(x.calls.length,1);assert.equal(x.calls[0].name,'technical-registration-confirmation');assert.equal(x.calls[0].body.token,token);assert.equal(x.calls[0].body.action,'redeem');assert.match(x.q('loginNotice').textContent,/A conta está ativa/);assert(x.q('manualConfirmScreen').classList.contains('hidden'));assert.equal(x.q('manualConfirmPassword').value,'');}finally{x.close()}
+});
