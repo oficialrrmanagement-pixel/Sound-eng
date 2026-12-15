@@ -32,6 +32,16 @@ async function notify(target:string,title:string,body:string,tag:string){
  }catch{}
 }
 function background(task:Promise<void>){const runtime=(globalThis as any).EdgeRuntime;if(runtime?.waitUntil)runtime.waitUntil(task);else task.catch(()=>{})}
+function contactPhone(value:unknown){
+ if(typeof value!=='string'||!/^\+?[0-9 .()/-]+$/.test(value.trim()))return null;
+ const raw=value.trim(),digits=raw.replace(/\D/g,'');
+ const intl=raw.startsWith('+')?digits:digits.startsWith('00')?digits.slice(2):digits.length===9?'351'+digits:/^351\d{9}$/.test(digits)?digits:'';
+ return /^[1-9]\d{7,14}$/.test(intl)?'+'+intl:null;
+}
+async function substitutes(actor:string){
+ const rows=check(await service.rpc('technical_workspace_substitute_directory',{p_actor:actor}));
+ return (rows||[]).map((r:any)=>({user_id:r.user_id,display_name:r.display_name,positions:r.positions,phone:contactPhone(r.phone)}));
+}
 async function requestList(id:string){
  const rows=check(await service.from('technical_substitution_requests').select('id,source_concert_id,requester_id,recipient_id,starts_at,ends_at,artist_name,venue,city,position,offered_fee,currency,status,recipient_concert_id,created_at,responded_at').or('requester_id.eq.'+id+',recipient_id.eq.'+id).order('created_at',{ascending:false}).limit(150));
  const people=[...new Set(rows.flatMap((r:any)=>[r.requester_id,r.recipient_id]))];
@@ -50,17 +60,19 @@ Deno.serve(async(req:Request)=>{
   return reply(req,{ok:true});
  }
  if(b.action==='settings'){
-  const s=check(await service.from('technical_substitute_settings').select('available_for_substitutions,positions').eq('user_id',id).maybeSingle());
-  return reply(req,{settings:s||{available_for_substitutions:false,positions:[]}});
+  const s=check(await service.from('technical_substitute_settings').select('available_for_substitutions,positions,share_phone').eq('user_id',id).maybeSingle());
+  return reply(req,{settings:s||{available_for_substitutions:false,positions:[],share_phone:false}});
  }
  if(b.action==='set_settings'){
-  if(typeof b.enabled!=='boolean'||!Array.isArray(b.positions)||b.positions.length>3||b.positions.some((x:unknown)=>typeof x!=='string'||!positions.has(x))||(b.enabled&&!b.positions.length))throw fail('Seleciona a disponibilidade e as funções.');
-  const s=check(await service.from('technical_substitute_settings').upsert({user_id:id,available_for_substitutions:b.enabled,positions:[...new Set(b.positions)],updated_at:new Date().toISOString()},{onConflict:'user_id'}).select('available_for_substitutions,positions').single());
+  if(typeof b.enabled!=='boolean'||!Array.isArray(b.positions)||b.positions.length>3||b.positions.some((x:unknown)=>typeof x!=='string'||!positions.has(x))||(b.share_phone!==undefined&&typeof b.share_phone!=='boolean'))throw fail('Seleciona a disponibilidade e as funções.');
+  const s=check(await service.from('technical_substitute_settings').upsert({user_id:id,available_for_substitutions:b.enabled,positions:[...new Set(b.positions)],...(b.share_phone!==undefined?{share_phone:b.share_phone}:{}),updated_at:new Date().toISOString()},{onConflict:'user_id'}).select('available_for_substitutions,positions,share_phone').single());
   return reply(req,{settings:s});
  }
+ if(b.action==='substitute_directory')return reply(req,{substitutes:await substitutes(id)});
  if(b.action==='search'){
   const rows=check(await service.rpc('technical_workspace_candidates',{p_actor:id,p_concert:requiredId(b.concert_id)}));
-  return reply(req,{candidates:rows});
+  const contacts=new Map((await substitutes(id)).map((r:any)=>[r.user_id,r.phone]));
+  return reply(req,{candidates:rows.map((r:any)=>({user_id:r.user_id,display_name:r.display_name,positions:r.positions,available:r.available,phone:contacts.get(r.user_id)||null}))});
  }
  if(b.action==='proposal_files'){
   const files=check(await service.rpc('technical_workspace_proposal_files',{p_actor:id,p_concert:requiredId(b.concert_id)}));
