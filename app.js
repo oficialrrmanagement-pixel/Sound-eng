@@ -98,7 +98,18 @@ $('registerForm').onsubmit=async e=>{
  button.disabled=true;$('registerBack').disabled=true;button.textContent='A guardar…';form.setAttribute('aria-busy','true');
  try{
   const result=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+'/',data:{full_name,phone,technical_registration:true}}});
-  if(result.error){const code=result.error.code||'';err.textContent=code==='over_email_send_rate_limit'||code==='over_request_rate_limit'?'Limite temporário de pedidos. Tenta novamente mais tarde.':code==='weak_password'?'Escolhe uma password mais forte.':'Não foi possível efetuar o registo. Verifica os dados e tenta novamente.';return}
+  if(result.error){const code=result.error.code||'';
+   if(code==='over_email_send_rate_limit'){
+    // The provider did not accept the email. Preserve only the contact request.
+    const queued=await sb.functions.invoke('technical-registration-backlog',{body:{action:'queue',full_name,email,phone}});
+    if(!queued.error&&queued.data?.ok===true&&queued.data?.queued===true){
+     registrationComplete(form,email,'Pedido de contacto guardado. O envio de confirmação está temporariamente indisponível. Ainda não foi criada uma conta; volta a concluir o registo quando o serviço estiver disponível. A administração tem o teu contacto.');
+     return;
+    }
+    err.textContent='O envio de e-mail está temporariamente indisponível e não foi possível guardar o pedido de contacto. Os dados continuam no formulário.';return;
+   }
+   err.textContent=code==='over_request_rate_limit'?'Limite temporário de pedidos. Tenta novamente mais tarde.':code==='weak_password'?'Escolhe uma password mais forte.':'Não foi possível efetuar o registo. Verifica os dados e tenta novamente.';return
+  }
   const user=result.data?.user||result.data?.session?.user;
   if(!user?.id){err.textContent='O servidor não confirmou o pedido. Os dados continuam no formulário.';return}
   // Supabase may return an obfuscated user for an already registered address.

@@ -28,8 +28,16 @@ test('direct registration closes only after server confirms and shows pending ap
  try{x.fillRegister();x.submit('registerForm');x.submit('registerForm');await wait();assert.equal(x.calls.length,1);assert(x.q('registerScreen').classList.contains('hidden'));assert(x.q('loginNotice').textContent.includes('Dados guardados'));assert(x.q('loginNotice').textContent.includes('aprovação'));assert(x.q('app').classList.contains('hidden'));assert.equal(x.q('registerPassword').value,'');}finally{x.close()}
 });
 test('failed or unconfirmed signup retains inputs and does not display saved notice',async()=>{
- const x=await setup({url:'/?registo=1',signup:async()=>({error:{code:'over_email_send_rate_limit'}})});
- try{x.fillRegister();x.submit('registerForm');await wait();assert(!x.q('registerScreen').classList.contains('hidden'));assert.equal(x.q('registerEmail').value,'new@example.invalid');assert.match(x.q('registerError').textContent,/Limite temporário/);assert(!x.q('registerSubmit').disabled);assert.equal(x.q('loginNotice').textContent,'')}finally{x.close()}
+ const x=await setup({url:'/?registo=1',signup:async()=>({error:{code:'over_email_send_rate_limit'}}),invoke:async()=>({error:{message:'unavailable'}})});
+ try{x.fillRegister();x.submit('registerForm');await wait();assert(!x.q('registerScreen').classList.contains('hidden'));assert.equal(x.q('registerEmail').value,'new@example.invalid');assert.match(x.q('registerError').textContent,/não foi possível guardar o pedido de contacto/);assert(!x.q('registerSubmit').disabled);assert.equal(x.q('loginNotice').textContent,'')}finally{x.close()}
+});
+test('mail rate limit stores only contact, closes with explicit non-account status',async()=>{
+ const x=await setup({url:'/?registo=1',signup:async()=>({error:{code:'over_email_send_rate_limit'}}),invoke:async()=>({data:{ok:true,queued:true}})});
+ try{x.fillRegister();x.submit('registerForm');await wait();assert(x.q('registerScreen').classList.contains('hidden'));const call=x.calls.find(r=>r.name==='technical-registration-backlog');assert.deepEqual(Object.keys(call.body).sort(),['action','email','full_name','phone']);assert.match(x.q('loginNotice').textContent,/Ainda não foi criada uma conta/);assert.equal(x.q('registerPassword').value,'');}finally{x.close()}
+});
+test('anti-abuse request limit is not bypassed by queue',async()=>{
+ const x=await setup({url:'/?registo=1',signup:async()=>({error:{code:'over_request_rate_limit'}})});
+ try{x.fillRegister();x.submit('registerForm');await wait();assert.equal(x.calls.length,1);assert(!x.q('registerScreen').classList.contains('hidden'));}finally{x.close()}
 });
 test('duplicate address receives a neutral message rather than false validation',async()=>{
  const x=await setup({url:'/?registo=1',signup:async()=>({data:{user:{id:'obfuscated',identities:[]}}})});
