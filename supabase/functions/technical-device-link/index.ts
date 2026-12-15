@@ -23,7 +23,7 @@ async function createSetup(device,secret){
  // The URL is short-lived and single-use; the CalDAV password itself is never in the URL or stored unencrypted.
  await service.from('technical_calendar_setup').delete().lt('expires_at',new Date().toISOString());
  checked(await service.from('technical_calendar_setup').insert({token_hash:await hash(token),device_id:device.id,encrypted_secret:hex(encrypted),iv:hex(iv),expires_at:new Date(Date.now()+10*60000).toISOString()}));
- return BASE.replace('technical-device-caldav/','technical-device-link')+'?profile='+token
+ return BASE.replace('technical-device-caldav/','technical-device-link')+'?profile='+token+(device.platform==='android'?'&format=android':'')
 }
 function appleProfile(d,secret){
  const str=(k,v)=>'<key>'+k+'</key><string>'+esc(v)+'</string>';
@@ -35,16 +35,17 @@ async function downloadProfile(req){
  const safeHeaders={'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
  const token=new URL(req.url).searchParams.get('profile')||'';
  if(!/^[a-f0-9]{64}$/.test(token))return new Response('Ligação inválida.',{status:404,headers:safeHeaders});
- if(req.method==='HEAD')return new Response(null,{status:200,headers:{...safeHeaders,'Content-Type':'application/x-apple-aspen-config'}});
+ if(req.method==='HEAD')return new Response(null,{status:200,headers:{...safeHeaders,'Content-Type':new URL(req.url).searchParams.get('format')==='android'?'application/json':'application/x-apple-aspen-config'}});
  try{
   const setup=checked(await service.from('technical_calendar_setup').delete().eq('token_hash',await hash(token)).gt('expires_at',new Date().toISOString()).select('device_id,encrypted_secret,iv').maybeSingle());
   if(!setup)return new Response('Ligação expirada ou já utilizada. Cria uma nova associação.',{status:410,headers:safeHeaders});
-  const device=checked(await service.from('technical_devices').select('id,user_id,secret_hash').eq('id',setup.device_id).is('revoked_at',null).maybeSingle());
+  const device=checked(await service.from('technical_devices').select('id,user_id,secret_hash,platform').eq('id',setup.device_id).is('revoked_at',null).maybeSingle());
   if(!device)return new Response('Dispositivo revogado.',{status:403,headers:safeHeaders});
   const profile=checked(await service.from('profiles').select('active').eq('id',device.user_id).maybeSingle());
   if(!profile?.active)return new Response('Conta inativa.',{status:403,headers:safeHeaders});
   const secret=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unhex(setup.iv)},await tokenKey(token),unhex(setup.encrypted_secret)));
   if(await hash(secret)!==device.secret_hash)return new Response('Ligação inválida.',{status:403,headers:safeHeaders});
+  if(device.platform==='android')return new Response(JSON.stringify({baseRoot:BASE,basicAuth:{username:device.id,password:secret}}),{headers:{...safeHeaders,'Content-Type':'application/json; charset=utf-8'}});
   return new Response(appleProfile(device,secret),{headers:{...safeHeaders,'Content-Type':'application/x-apple-aspen-config','Content-Disposition':'attachment; filename="Team-Duck-Technical.mobileconfig"'}});
  }catch{return new Response('Não foi possível descarregar o perfil.',{status:503,headers:safeHeaders})}
 }
@@ -60,7 +61,7 @@ Deno.serve(async req=>{
   const label=String(body.label||'').trim();if(!label||label.length>80||!['mac','iphone','ipad','android','windows','other'].includes(body.platform))throw fail('Nome ou tipo de dispositivo inválido.');
   const existing=await service.from('technical_devices').select('id',{count:'exact',head:true}).eq('user_id',id).is('revoked_at',null);if(existing.error)throw fail('Não foi possível validar dispositivos.',503);if((existing.count||0)>=15)throw fail('Limite de 15 dispositivos ativos.',409);
   const secret=newSecret(), device=checked(await service.from('technical_devices').insert({user_id:id,label,platform:body.platform,secret_hash:await hash(secret),calendar_mode:'artists'}).select('id,label,platform,calendar_mode').single());
-  let profile_url=null;if(['mac','iphone','ipad'].includes(body.platform)){try{profile_url=await createSetup(device,secret)}catch{/* manual configuration remains available */}}
+  let profile_url=null;if(['mac','iphone','ipad','android'].includes(body.platform)){try{profile_url=await createSetup(device,secret)}catch{/* manual configuration remains available */}}
   return reply(req,{device,server:BASE,username:device.id,password:secret,profile_url});
  }
  if(body.action==='enable_artist_calendars'){
