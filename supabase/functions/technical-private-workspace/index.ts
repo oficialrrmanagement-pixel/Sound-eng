@@ -39,8 +39,15 @@ function contactPhone(value:unknown){
  return /^[1-9]\d{7,14}$/.test(intl)?'+'+intl:null;
 }
 async function substitutes(actor:string){
- const rows=check(await service.rpc('technical_workspace_substitute_directory',{p_actor:actor}));
- return (rows||[]).map((r:any)=>({user_id:r.user_id,display_name:r.display_name,positions:r.positions,phone:contactPhone(r.phone)}));
+ const rows=check(await service.rpc('technical_workspace_team_directory',{p_actor:actor}))||[];
+ const paths=rows.filter((r:any)=>safePath(r.photo_path,'profiles/'+r.user_id+'/')).map((r:any)=>r.photo_path);
+ const signed=new Map<string,string>();
+ // Batch-sign only each profile's own photo. Unavailable photos use initials.
+ for(let i=0;i<paths.length;i+=100){
+  const pic=await service.storage.from('team-images').createSignedUrls(paths.slice(i,i+100),300);
+  if(!pic.error)for(const item of pic.data||[])if(item.path&&item.signedUrl&&!item.error)signed.set(item.path,item.signedUrl);
+ }
+ return rows.map((r:any)=>({user_id:r.user_id,display_name:r.display_name,positions:r.positions,phone:contactPhone(r.phone),photo_url:safePath(r.photo_path,'profiles/'+r.user_id+'/')?signed.get(r.photo_path)||null:null,accepts_requests:!!r.accepts_requests,is_self:r.user_id===actor}));
 }
 async function requestList(id:string){
  const rows=check(await service.from('technical_substitution_requests').select('id,source_concert_id,requester_id,recipient_id,starts_at,ends_at,artist_name,venue,city,position,offered_fee,currency,status,recipient_concert_id,created_at,responded_at').or('requester_id.eq.'+id+',recipient_id.eq.'+id).order('created_at',{ascending:false}).limit(150));
@@ -61,7 +68,7 @@ Deno.serve(async(req:Request)=>{
  }
  if(b.action==='settings'){
   const s=check(await service.from('technical_substitute_settings').select('available_for_substitutions,positions,share_phone').eq('user_id',id).maybeSingle());
-  return reply(req,{settings:s||{available_for_substitutions:false,positions:[],share_phone:false}});
+  return reply(req,{settings:s||{available_for_substitutions:true,positions:[],share_phone:false}});
  }
  if(b.action==='set_settings'){
   if(typeof b.enabled!=='boolean'||!Array.isArray(b.positions)||b.positions.length>3||b.positions.some((x:unknown)=>typeof x!=='string'||!positions.has(x))||(b.share_phone!==undefined&&typeof b.share_phone!=='boolean'))throw fail('Seleciona a disponibilidade e as funções.');
@@ -71,8 +78,8 @@ Deno.serve(async(req:Request)=>{
  if(b.action==='substitute_directory')return reply(req,{substitutes:await substitutes(id)});
  if(b.action==='search'){
   const rows=check(await service.rpc('technical_workspace_candidates',{p_actor:id,p_concert:requiredId(b.concert_id)}));
-  const contacts=new Map((await substitutes(id)).map((r:any)=>[r.user_id,r.phone]));
-  return reply(req,{candidates:rows.map((r:any)=>({user_id:r.user_id,display_name:r.display_name,positions:r.positions,available:r.available,phone:contacts.get(r.user_id)||null}))});
+  const contacts=new Map((await substitutes(id)).map((r:any)=>[r.user_id,r]));
+  return reply(req,{candidates:rows.map((r:any)=>({user_id:r.user_id,display_name:r.display_name,positions:r.positions,available:r.available,phone:contacts.get(r.user_id)?.phone||null,photo_url:contacts.get(r.user_id)?.photo_url||null}))});
  }
  if(b.action==='proposal_files'){
   const files=check(await service.rpc('technical_workspace_proposal_files',{p_actor:id,p_concert:requiredId(b.concert_id)}));
