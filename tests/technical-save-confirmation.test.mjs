@@ -72,3 +72,12 @@ test('SMTP failure and failed contact queue leaves form open and never says save
  const x=await setup({url:'/?registo=1',signup:async()=>({error:{status:503}}),invoke:async()=>({error:{message:'unavailable'}})});
  try{x.fillRegister();x.submit('registerForm');await wait();assert(!x.q('registerScreen').classList.contains('hidden'));assert.equal(x.q('registerEmail').value,'new@example.invalid');assert.match(x.q('registerError').textContent,/não foi possível guardar o pedido de contacto/);assert.equal(x.q('loginNotice').textContent,'')}finally{x.close()}
 });
+
+test('direct invite request sends no password, closes after saving, and never creates an account',async()=>{
+ const x=await setup({url:'/?registo=1',invoke:async()=>({data:{ok:true,queued:true}})});
+ try{x.fillRegister();x.q('registerPassword').value=x.q('registerPassword2').value='';x.q('registerInviteRequest').click();x.q('registerInviteRequest').click();await wait();assert.equal(x.calls.length,1);assert.equal(x.calls[0].name,'technical-registration-backlog');assert.deepEqual(Object.keys(x.calls[0].body).sort(),['action','email','full_name','phone']);assert.match(x.q('loginNotice').textContent,/Este pedido não cria uma conta/);assert(x.q('app').classList.contains('hidden'));assert(x.q('registerScreen').classList.contains('hidden'));}finally{x.close()}
+});
+test('failed invite request retains contact details and does not show success',async()=>{
+ const x=await setup({url:'/?registo=1',invoke:async()=>({error:{message:'unavailable'}})});
+ try{x.fillRegister();x.q('registerInviteRequest').click();await wait();assert(!x.q('registerScreen').classList.contains('hidden'));assert.equal(x.q('registerName').value,'Técnico');assert.match(x.q('registerError').textContent,/Não foi possível guardar/);assert.equal(x.q('loginNotice').textContent,'');}finally{x.close()}
+});

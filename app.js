@@ -95,7 +95,7 @@ $('registerForm').onsubmit=async e=>{
  const full_name=$('registerName').value.trim(),email=$('registerEmail').value.trim(),phone=$('registerPhone').value.trim(),password=$('registerPassword').value;
  if(!full_name||password.length<8){err.textContent='Indica o nome e uma password com pelo menos oito caracteres.';return}
  if(password!==$('registerPassword2').value){err.textContent='As passwords não coincidem.';return}
- button.disabled=true;$('registerBack').disabled=true;button.textContent='A guardar…';form.setAttribute('aria-busy','true');
+ button.disabled=true;$('registerBack').disabled=true;$('registerInviteRequest').disabled=true;button.textContent='A guardar…';form.setAttribute('aria-busy','true');
  try{
   const result=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+'/',data:{full_name,phone,technical_registration:true}}});
   if(result.error){const code=result.error.code||'';
@@ -103,7 +103,7 @@ $('registerForm').onsubmit=async e=>{
     // Preserve only the contact request when the email quota or server fails. Never infer account creation.
     const queued=await sb.functions.invoke('technical-registration-backlog',{body:{action:'queue',full_name,email,phone}});
     if(!queued.error&&queued.data?.ok===true&&queued.data?.queued===true){
-     registrationComplete(form,email,code==='over_email_send_rate_limit'?'Pedido de contacto guardado. O envio de confirmação está temporariamente indisponível. Ainda não foi criada uma conta; volta a concluir o registo quando o serviço estiver disponível. A administração tem o teu contacto.':'Pedido de contacto guardado. Não foi possível confirmar a criação da conta devido a uma falha temporária do servidor. A administração tem o teu contacto. Volta a concluir o registo quando o serviço estiver disponível.');
+     registrationComplete(form,email,code==='over_email_send_rate_limit'?'Pedido de contacto guardado. A confirmação automática está indisponível. Ainda não foi criada uma conta. Aguarda um convite privado da administração; não precisas de repetir o pedido.':'Pedido de contacto guardado. Não foi possível confirmar a criação da conta. Aguarda um convite privado da administração; não precisas de repetir o pedido.');
      return;
     }
     err.textContent='O serviço está temporariamente indisponível e não foi possível guardar o pedido de contacto. Os dados continuam no formulário.';return;
@@ -117,7 +117,23 @@ $('registerForm').onsubmit=async e=>{
   if(result.data?.session)try{await sb.auth.signOut({scope:'local'})}catch{}
   registrationComplete(form,email,duplicate?'Pedido recebido. Verifica a tua caixa de entrada. Se já tens conta, entra ou recupera a password.':'Dados guardados. Registo recebido com sucesso. Confirma o e-mail na tua caixa de entrada e aguarda a aprovação da administração.');
  }catch(_){err.textContent='Não foi possível comunicar com o servidor. Os dados continuam no formulário.'}
- finally{button.disabled=false;$('registerBack').disabled=false;button.textContent='Guardar e pedir registo';form.removeAttribute('aria-busy')}
+ finally{button.disabled=false;$('registerBack').disabled=false;$('registerInviteRequest').disabled=false;button.textContent='Guardar e pedir registo';form.removeAttribute('aria-busy')}
+};
+// Independent contact request when the email delivery service is unavailable.
+// This sends no password and neither creates nor activates an account.
+$('registerInviteRequest').onclick=async()=>{
+ const form=$('registerForm'),button=$('registerInviteRequest'),err=$('registerError'),submit=$('registerSubmit'),back=$('registerBack');
+ if(button.disabled||submit.disabled)return;err.textContent='';
+ const full_name=$('registerName').value.trim(),email=$('registerEmail').value.trim(),phone=$('registerPhone').value.trim();
+ if(!full_name){err.textContent='Indica o nome completo.';$('registerName').focus();return}
+ if(!$('registerEmail').checkValidity()||!email){err.textContent='Indica um e-mail válido.';$('registerEmail').focus();return}
+ button.disabled=submit.disabled=back.disabled=true;button.textContent='A guardar pedido…';form.setAttribute('aria-busy','true');
+ try{
+  const r=await sb.functions.invoke('technical-registration-backlog',{body:{action:'queue',full_name,email,phone}});
+  if(r.error||r.data?.ok!==true||r.data?.queued!==true){err.textContent='Não foi possível guardar o pedido de convite. Os dados continuam no formulário.';return}
+  registrationComplete(form,email,'Pedido de contacto guardado. Aguarda o convite privado da administração para definires a tua password e concluíres o registo. Este pedido não cria uma conta. Não precisas de repetir o pedido.');
+ }catch{err.textContent='Não foi possível comunicar. Os dados continuam no formulário.'}
+ finally{button.disabled=submit.disabled=back.disabled=false;button.textContent='Pedir convite à administração';form.removeAttribute('aria-busy')}
 };
 // Re-send only the existing signup confirmation; never create or activate an account here.
 let registrationResendBusy=false,registrationResendUntil=0;
