@@ -13,6 +13,14 @@
     {
       "source": "/favicon.ico",
       "destination": "/technical-favicon.ico"
+    },
+    {
+      "source": "/caldav",
+      "destination": "https://fnuchugrbwvmmtfbpboa.supabase.co/functions/v1/technical-device-caldav"
+    },
+    {
+      "source": "/caldav/:path*",
+      "destination": "https://fnuchugrbwvmmtfbpboa.supabase.co/functions/v1/technical-device-caldav/:path*"
     }
   ],
   "headers": [
@@ -60,6 +68,13 @@
           "value": "public, max-age=0, must-revalidate"
         }
       ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/.well-known/caldav",
+      "destination": "/caldav",
+      "permanent": false
     }
   ]
 }
