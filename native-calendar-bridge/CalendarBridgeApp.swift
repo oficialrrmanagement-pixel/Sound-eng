@@ -2,6 +2,7 @@ import SwiftUI
 import EventKit
 import Security
 import AppKit
+import Combine
 
 struct NativeCalendar: Identifiable {
     let id: String
@@ -36,6 +37,9 @@ struct SavedAssociation: Codable {
     var artistHref: String
     var nativeCalendarID: String
     var links: [String: EventLink] = [:]
+    var autoSync: Bool? = nil
+    var autoStart: Date? = nil
+    var autoEnd: Date? = nil
 }
 @MainActor final class BridgeModel: ObservableObject {
     @Published var calendars = [NativeCalendar]()
@@ -51,7 +55,7 @@ struct SavedAssociation: Codable {
     @Published var endDate = Calendar.current.date(byAdding:.year,value:3,to:Date()) ?? Date()
     private let store = EKEventStore()
     private var client: CalendarClient?
-    private var associations = [SavedAssociation]()
+    @Published private var associations = [SavedAssociation]()
     private var cachedLocal = [String:EKEvent]()
     private var currentPreviewKey = ""
     private let defaultsKey = "teamduck.calendar.bridge.associations.v1"
@@ -64,6 +68,7 @@ struct SavedAssociation: Codable {
     var newCount: Int { rows.filter { $0.action == .importNew }.count }
     var coincidentCount: Int { rows.filter { $0.action == .linkExisting }.count }
     var conflictCount: Int { rows.filter { [.conflict,.unavailable,.importDistinct].contains($0.action) }.count }
+    var autoActive: Bool { associations.first{$0.artistHref==selectedArtist && $0.nativeCalendarID==selectedCalendar}?.autoSync == true }
     var canPreview: Bool { connected && hasCalendarAccess && !selectedArtist.isEmpty && !selectedCalendar.isEmpty && endDate > startDate && !busy }
     func begin() async {
         if let c = CredentialStore.get() { await connect(c) }
@@ -163,12 +168,13 @@ struct SavedAssociation: Codable {
     private func nativeSchedule(_ event:EKEvent) -> Schedule {
         Schedule(start:event.startDate,end:event.endDate,location:event.location ?? "",allDay:event.isAllDay)
     }
-    private func scan(_ c: NativeCalendar) throws -> [LocalItem] {
+    private func scan(_ c: NativeCalendar, from:Date?=nil, to:Date?=nil) throws -> [LocalItem] {
         guard let calendar=store.calendar(withIdentifier:c.id) else { throw BridgeError("O calendário original não está disponível.") }
-        guard endDate > startDate else {throw BridgeError("Intervalo inválido.")}
-        var cursor=startDate, unique=[String:LocalItem](), cache=[String:EKEvent]()
-        while cursor<endDate {
-            let next=min(Calendar.current.date(byAdding:.year,value:1,to:cursor) ?? endDate,endDate)
+        let start=from ?? startDate, end=to ?? endDate
+        guard end > start else {throw BridgeError("Intervalo inválido.")}
+        var cursor=start, unique=[String:LocalItem](), cache=[String:EKEvent]()
+        while cursor<end {
+            let next=min(Calendar.current.date(byAdding:.year,value:1,to:cursor) ?? end,end)
             if next<=cursor {break}
             let predicate=store.predicateForEvents(withStart:cursor,end:next,calendars:[calendar])
             for event in store.events(matching:predicate) {
@@ -240,6 +246,52 @@ struct SavedAssociation: Codable {
             message="\(count) datas importadas. \(failed) por rever. O calendário original não foi alterado."
         }catch{message=error.localizedDescription}
     }
+    func setAuto(_ enable:Bool) {
+        guard let a=pickedArtist,let c=selectedNative,let i=associations.firstIndex(where:{$0.artistHref==a.href && $0.nativeCalendarID==c.id}) else {message="Compara primeiro as agendas.";return}
+        if enable && (currentPreviewKey != a.href+"|"+c.id || newCount>0 || coincidentCount>0) {message="Conclui a primeira importação e associa as datas coincidentes antes de ativar a atualização automática.";return}
+        associations[i].autoSync=enable
+        if enable {associations[i].autoStart=startDate;associations[i].autoEnd=endDate}
+        persist()
+        message=enable ? "Atualização automática para a Team Duck ativa enquanto este conector estiver aberto. Escritas na agenda original exigem sempre confirmação." : "Atualização automática desativada neste artista."
+    }
+    // Incoming updates from selected calendars are safe after explicit opt-in.
+    // No outgoing changes, deletions or ambiguous imports are automated.
+    func backgroundSync() async {
+        guard !busy,hasCalendarAccess,let client,associations.contains(where:{$0.autoSync==true}) else{return}
+        busy=true;defer{busy=false}
+        let targets=associations.filter{$0.autoSync==true}
+        var completed=0, review=0, errors=0
+        for binding in targets {
+            guard let a=artists.first(where:{$0.href==binding.artistHref}),let c=calendars.first(where:{$0.id==binding.nativeCalendarID}),
+                  let i=associations.firstIndex(where:{$0.artistHref==binding.artistHref && $0.nativeCalendarID==binding.nativeCalendarID}) else{errors+=1;continue}
+            let lower=binding.autoStart ?? startDate,upper=max(binding.autoEnd ?? endDate,Calendar.current.date(byAdding:.year,value:3,to:Date()) ?? endDate)
+            do {
+                let local=try scan(c,from:lower,to:upper)
+                var remote=try await client.events(in:a,start:lower,end:upper)
+                for key in local.map(\.key) {
+                    let proposals=planSync(local:local,remote:remote,links:associations[i].links)
+                    guard let row=proposals.first(where:{$0.local?.key==key}),let l=row.local else{continue}
+                    if row.action == .linkExisting,let r=row.remote {record(l,r,index:i);continue}
+                    if row.action == .importNew || row.action == .updateTeamDuck {
+                        // Only the original → Team Duck direction. Each write
+                        // uses a fresh plan, stable UID and ETag precondition.
+                        do{
+                            let href=try await client.write(l,artist:a,existing:row.action == .updateTeamDuck ? row.remote : nil)
+                            remote=try await client.events(in:a,start:lower,end:upper)
+                            if let r=remote.first(where:{$0.href==href}){record(l,r,index:i);completed+=1}else{errors+=1}
+                        }catch{errors+=1}
+                    }
+                }
+                let pending=planSync(local:local,remote:remote,links:associations[i].links)
+                review+=pending.filter{[.conflict,.unavailable,.importDistinct,.updateOriginal,.addOriginal].contains($0.action)}.count
+                if selectedArtist==a.href && selectedCalendar==c.id {
+                    let localView=try scan(c),remoteView=try await client.events(in:a,start:startDate,end:endDate)
+                    rows=planSync(local:localView,remote:remoteView,links:associations[i].links);currentPreviewKey=a.href+"|"+c.id
+                }
+            }catch{errors+=1}
+        }
+        message="Sincronização para a Team Duck: \(completed) alterações · \(review) por rever · \(errors) erros. Nenhuma escrita automática na agenda original."
+    }
     func apply(_ row:Proposal, useOriginal:Bool?=nil) async {
         guard !busy else{return};busy=true;defer{busy=false}
         do {
@@ -300,6 +352,8 @@ struct BridgeView: View {
     @State private var direction:Bool?
     @State private var confirmImport=false
     @State private var confirmForget=false
+    @State private var confirmAuto=false
+    private let syncTimer=Timer.publish(every:60,on:.main,in:.common).autoconnect()
     @State private var showConfirmation=false
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
@@ -347,6 +401,10 @@ struct BridgeView: View {
                 Button("Desassociar"){confirmForget=true}.disabled(model.selectedArtist.isEmpty || model.busy)
                 Button("Comparar datas"){Task{await model.preview()}}.buttonStyle(.borderedProminent).disabled(!model.canPreview)
             }.disabled(model.busy)
+            HStack {
+                Button(model.autoActive ? "Pausar atualização automática" : "Ativar atualização automática"){if model.autoActive{model.setAuto(false)}else{confirmAuto=true}}.disabled(!model.canPreview)
+                Text("Entrada automática na Team Duck; alterações na agenda original sempre por confirmação.").font(.caption).foregroundStyle(.secondary)
+            }
             Text("As agendas e partilhas originais ficam intactas. Confirma todas as escritas na agenda original; eventos removidos ou em conflito são mantidos para revisão.").font(.caption).foregroundStyle(.secondary)
             HStack {
                 Text("\(model.newCount) novas · \(model.coincidentCount) coincidentes · \(model.conflictCount) por rever").font(.callout.bold())
@@ -364,6 +422,11 @@ struct BridgeView: View {
             }
             Text(model.message).font(.callout).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
         }.padding(20)
+        .onReceive(syncTimer){_ in Task{await model.backgroundSync()}}
+        .alert("Ativar atualização automática?",isPresented:$confirmAuto){
+            Button("Cancelar",role:.cancel){}
+            Button("Ativar"){model.setAuto(true)}
+        } message:{Text("Enquanto o conector estiver aberto, datas novas e alterações no calendário original serão enviadas para a Team Duck, exceto conflitos. Não será escrita nem eliminada nenhuma data no calendário original sem confirmação.")}
         .alert("Esquecer associação?",isPresented:$confirmForget) {
             Button("Cancelar",role:.cancel){}
             Button("Desassociar"){model.forgetAssociation()}
