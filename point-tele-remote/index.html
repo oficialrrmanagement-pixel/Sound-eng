@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="pt-PT">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeamDuck Point Tele</title>
+<style id="theme">
+*{box-sizing:border-box}dialog{border:1px solid #445347;border-radius:12px;background:#20291f;color:#eff4ed;max-width:min(460px,90vw);padding:20px}dialog::backdrop{background:#0009}body{margin:0;background:#101411;color:#eff4ed;font:15px system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 24px;border-bottom:1px solid #343e34;background:#1b241c}
+.brand img{width:34px;height:34px;object-fit:contain;vertical-align:middle;margin-right:8px}.mark{display:flex;align-items:center;gap:.45cqw}.mark img{width:2.5cqw;height:2.5cqw;object-fit:contain}.brand{font-size:21px;font-weight:800}.brand span{color:#cbd7ad}
+main{max-width:1600px;margin:auto;padding:20px;display:grid;grid-template-columns:minmax(210px,250px) minmax(0,1fr);gap:16px}
+section,aside{background:#20291f;border:1px solid #344035;border-radius:12px;padding:15px;min-width:0}
+h2{font-size:15px;margin:0 0 12px;color:#d9e7d4}p{margin:10px 0;color:#aab8a9}
+button,input,textarea,select{font:inherit;color:inherit;background:#262f27;border:1px solid #445347;border-radius:7px;padding:8px 10px}
+button{cursor:pointer}button:hover{background:#364535}button:disabled{opacity:.42;cursor:default}
+.primary,button.primary:hover{background:#cbd7ad;color:#182214;border-color:#cbd7ad;font-weight:700}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.spread{justify-content:space-between}
+.monitors{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px;align-items:start}
+.live-label{color:#cbd7ad;font-weight:750}.monitor-label{margin-bottom:8px}
+.screen{position:relative;overflow:hidden;container-type:inline-size;aspect-ratio:16/9;background:#080a08;color:#fff;border-radius:6px;touch-action:none}
+.words{position:absolute;inset:0 0 16%;overflow:hidden}
+.script{padding:9cqw 6cqw 0;white-space:pre-wrap;overflow-wrap:anywhere;text-align:center;font-size:var(--size,5cqw);font-weight:650;line-height:1.28}
+.mark{position:absolute;top:3%;right:3%;font-size:1.55cqw;font-weight:800;color:#cbd7ad;pointer-events:none}
+.alert{position:absolute;bottom:0;left:0;right:0;height:16%;display:grid;place-items:center;align-content:center;padding:0 4cqw;background:#e6bc62;color:#171205;text-align:center;font-size:2.55cqw;font-weight:800;overflow-wrap:anywhere;white-space:pre-wrap}
+.alert[hidden]{display:none}
+.output{height:100vh;display:grid;place-items:center;background:#000}.output .screen{width:min(100vw,177.7778vh);border-radius:0}
+.stack{display:grid;gap:14px}.controls{margin-top:12px}
+.song-row{display:flex;gap:4px;align-items:stretch}.song-row>button:first-child{flex:1;min-width:0}.song-row>button:last-child{padding-inline:7px}.song-row>button[aria-pressed=true]{background:#46543d}.current-edit{color:#cbd7ad}
+#songs{display:grid;gap:7px;margin:12px 0}#songs button{text-align:left;overflow-wrap:anywhere}#songs [aria-current=true]{border-color:#cbd7ad;color:#cbd7ad}
+.editor{display:grid;gap:10px}.field{display:grid;gap:5px;flex:1;min-width:100px}
+textarea{width:100%;min-height:145px;resize:vertical}input,select{min-width:0}
+small{color:#adbaae}.grow{flex:1;min-width:160px}#status{min-height:1.2em;margin-bottom:0}
+:focus-visible{outline:2px solid #d6edae;outline-offset:2px}
+@media(max-width:760px){main{grid-template-columns:1fr;padding:12px}header{padding:12px}.monitors{gap:8px}}
+</style>
+<header><div class="brand"><img src="logo.png" alt=""><span>TEAM DUCK</span> / Point Tele</div><div class="row"><button id="remoteButton">Remoto</button><button id="updates">Atualizar</button><button id="open" class="primary">Abrir saída TV</button></div></header>
+<dialog id="remoteDialog">
+  <h2>Ligação remota</h2>
+  <p>Abre um dos endereços no Safari do iPad ou no navegador de outro computador ligado à mesma rede.</p>
+  <p>Ativa esta ligação numa rede de confiança. Os endereços dão acesso até desligares o remoto.</p>
+  <div id="remoteLinks"></div>
+  <p id="remoteStatus" role="status">Remoto desligado.</p>
+  <div class="row"><button id="remoteToggle" class="primary">Ligar remoto</button>
+    <form method="dialog"><button>Fechar</button></form></div>
+</dialog>
+<dialog id="updateDialog">
+  <h2>Atualizações</h2>
+  <p id="updateStatus" role="status"></p><p id="updateNotes"></p>
+  <div class="row"><button id="updateDownload" class="primary" hidden>Descarregar instalador</button>
+    <form method="dialog"><button>Fechar</button></form></div>
+</dialog>
+<main>
+<aside>
+  <h2>Alinhamento</h2>
+  <div class="row"><button id="add">+ A seguir</button><button id="addChild">+ Subponto</button></div>
+  <div id="songs"></div>
+  <div class="row"><button id="up" aria-label="Subir na ordem">↑</button><button id="down" aria-label="Descer na ordem">↓</button><button id="outdent" aria-label="Subir nível" title="Subir nível">⇤</button><button id="indent" aria-label="Tornar subponto" title="Tornar subponto">⇥</button><button id="remove">Remover</button></div>
+  <p><small>← / → mudam de snapshot. ↑ / ↓ fazem scroll. Espaço inicia ou pausa.</small></p>
+  <p><small>Clica no ponto para o pôr no ar ou em Editar para o preparar.</small></p>
+  <small>Developed by Rosas</small>
+</aside>
+<div class="stack">
+<section>
+  <div class="monitors">
+    <div><div class="monitor-label live-label">Em direto</div><div id="live"></div></div>
+    <div><div class="monitor-label" id="nextTitle">A seguir</div><div id="next"></div></div>
+  </div>
+  <div class="row controls">
+    <button id="prev">← Anterior</button><button id="nextBtn">Seguinte →</button>
+    <button class="primary" id="play">Iniciar</button><button id="reset">Voltar ao início</button>
+    <button id="scrollUp" aria-label="Rolar para cima">↑</button><button id="scrollDown" aria-label="Rolar para baixo">↓</button>
+    <output id="clock">00:00</output>
+  </div>
+  <p id="status" role="status"></p>
+</section>
+<section>
+  <h2>Aviso de palco</h2>
+  <form id="alertForm" class="row">
+    <input id="message" class="grow" aria-label="Mensagem do aviso" placeholder="Ex. Atenção, falta apresentar a banda" maxlength="160" required>
+    <select id="expiry" aria-label="Duração do aviso"><option value="0">Até retirar</option><option value="5">5 segundos</option><option value="10">10 segundos</option><option value="20">20 segundos</option></select>
+    <button class="primary">Enviar aviso</button><button id="clear" type="button">Retirar</button>
+  </form>
+</section>
+<section class="editor">
+  <h2>Sincronização LTC</h2>
+  <div class="row">
+    <label class="field">Interface de áudio<select id="ltcDevice"><option value="">Entrada predefinida</option></select></label>
+    <label class="field">Canal<input id="ltcChannel" type="number" min="1" max="64" value="1"></label>
+    <label class="field">Cadência<select id="ltcRate">
+      <option value="0">Automática</option><option value="23.976">23,976 fps</option>
+      <option value="24">24 fps</option><option value="25">25 fps</option>
+      <option value="29.97">29,97 fps</option><option value="30">30 fps</option>
+    </select></label>
+    <label class="field">Seleção<select id="ltcSelect">
+      <option value="song">Snapshot selecionado</option><option value="show">Por intervalo LTC</option>
+    </select></label>
+  </div>
+  <div class="row">
+    <button id="ltcConnect">Ligar entrada LTC</button><button id="ltcFollow" disabled>Seguir LTC</button>
+    <output id="ltcStatus" aria-live="off">Entrada desligada</output>
+  </div>
+</section>
+<section class="editor">
+  <h2 id="editingTitle">Editar ponto</h2>
+  <div class="row">
+    <label class="field">Título<input id="title" maxlength="100"></label>
+    <label class="field">Modo<select id="mode"><option value="manual">Manual</option><option value="auto">Automático contínuo</option><option value="marks">Marcas de tempo</option><option value="ltc">LTC</option></select></label>
+    <label class="field">Duração (segundos)<input id="duration" type="number" min="1" max="86400" step="1"></label>
+    <label class="field">Início LTC<input id="ltcStart" placeholder="00:00:00:00" maxlength="11"></label>
+    <label class="field">Tamanho da letra<input id="size" type="range" min="3" max="9" step=".25"></label>
+  </div>
+  <label class="field">Letra ou texto<textarea id="lyrics" spellcheck="false"></textarea></label>
+  <small>Em Marcas de tempo, escreve [00:12] antes de uma linha para a trazer para a zona de leitura aos 12 segundos.</small>
+</section>
+</div>
+</main>
+<template id="display">
+  <div class="screen"><div class="words"><div class="script"></div></div><div class="mark"><img src="logo.png" alt="">TeamDuck Point Tele</div><div class="alert" hidden></div></div>
+</template>
+<script>
+const byId = id => document.getElementById(id);
+const storageKey = 'teamduck-point-tele-v1';
+const makeSong = (title = 'Novo snapshot', lyrics = '', mode = 'manual', duration = 180) =>
+  ({title, lyrics, mode, duration, size: 5, ltcStart:''});
+const defaults = [
+  makeSong('Luzes no palco', '[00:00] As luzes acordam devagar\nO silêncio fica para trás\n\n[00:12] O primeiro acorde enche a sala\nE a noite começa aqui\n\n[00:24] Deixa a voz subir\nAté o último lugar\n\n[00:36] E quando a noite acabar\nAinda nos vais ouvir', 'marks', 45),
+  makeSong('Apresentação da banda', 'Boa noite!\n\nObrigado por estarem connosco.\n\nAntes da próxima música, vamos apresentar a banda.')
+];
+let songs = defaults;
+try {
+  const saved = JSON.parse(localStorage.getItem(storageKey));
+  if (Array.isArray(saved) && saved.length) songs = saved;
+} catch {}
+const depthOf = song => song.depth ?? 0;
+let editTarget = songs[0];
+let index = 0, position = 0, elapsed = 0, started = null, offset = 0;
+let message = '', expiryAt = Infinity, popup = null, output = null;
+const active = () => songs[index];
+const editIndex = () => songs.indexOf(editTarget);
+function numbering() {
+  const count = [];
+  return songs.map(song => {
+    const depth = depthOf(song);
+    count.length = depth + 1;
+    count[depth] = (count[depth] ?? 0) + 1;
+    return count.join('.');
+  });
+}
+function branchEnd(start) {
+  const depth = depthOf(songs[start]);
+  let end = start + 1;
+  while (end < songs.length && depthOf(songs[end]) > depth) end++;
+  return end;
+}
+function previousSibling(start) {
+  const depth = depthOf(songs[start]);
+  let previous = start - 1;
+  while (previous >= 0 && depthOf(songs[previous]) > depth) previous--;
+  return previous >= 0 && depthOf(songs[previous]) === depth ? previous : -1;
+}
+function nextSibling(start) {
+  const end = branchEnd(start);
+  return songs[end] && depthOf(songs[end]) === depthOf(songs[start]) ? end : -1;
+}
+function changeOrder(mutate) {
+  const onAir = active();
+  mutate();
+  index = songs.indexOf(onAir);
+  save();
+  render();
+}
+function edit(i) {
+  editTarget = songs[i];
+  render();
+}
+function insert(child) {
+  const start = editIndex();
+  const song = makeSong(child ? 'Novo subponto' : 'Novo ponto');
+  song.depth = depthOf(editTarget) + Number(child);
+  changeOrder(() => { songs.splice(branchEnd(start),0,song); editTarget = song; });
+  byId('title').focus();
+  byId('title').select();
+}
+function changeDepth(direction) {
+  const start = editIndex(), end = branchEnd(start);
+  if (direction > 0) {
+    if (previousSibling(start) < 0) return;
+    changeOrder(() => songs.slice(start,end).forEach(song => { song.depth = depthOf(song) + 1; }));
+    return;
+  }
+  if (!depthOf(editTarget)) return;
+  let parent = start - 1;
+  while (depthOf(songs[parent]) >= depthOf(editTarget)) parent--;
+  const destination = branchEnd(parent);
+  changeOrder(() => {
+    const branch = songs.splice(start,end-start);
+    for (const song of branch) song.depth = depthOf(song) - 1;
+    songs.splice(destination-branch.length,0,...branch);
+  });
+}
+function removeBranch() {
+  const start = editIndex(), end = branchEnd(start);
+  if ((index >= start && index < end) || !confirm('Remover este ponto e os seus subpontos?')) return;
+  changeOrder(() => {
+    songs.splice(start,end-start);
+    editTarget = songs[Math.min(start,songs.length-1)];
+  });
+}
+const status = text => { byId('status').textContent = text; };
+function save() {
+  try { localStorage.setItem(storageKey, JSON.stringify(songs)); }
+  catch { status('O navegador não conseguiu guardar o alinhamento neste computador.'); }
+}
+function attach(host) {
+  const screen = host.appendChild(byId('display').content.firstElementChild.cloneNode(true));
+  return {screen, words: screen.querySelector('.words'), script: screen.querySelector('.script'), alert: screen.querySelector('.alert'), marks: []};
+}
+const live = attach(byId('live')), next = attach(byId('next'));
+function setText(view, song) {
+  view.script.style.setProperty('--size', (song?.size ?? 5) + 'cqw');
+  view.script.replaceChildren();
+  view.marks = [];
+  if (!song) return;
+  song.lyrics.split(/\r?\n/).forEach((line, i) => {
+    if (i) view.script.append('\n');
+    const span = view.screen.ownerDocument.createElement('span');
+    const tag = line.match(/^\[(\d+):([0-5]\d(?:\.\d+)?)\]\s*/);
+    span.textContent = tag ? line.slice(tag[0].length) || '\u200b' : line || '\u200b';
+    if (tag) view.marks.push({time: Number(tag[1]) * 60 + Number(tag[2]), span});
+    view.script.append(span);
+  });
+  view.marks.sort((a,b) => a.time - b.time);
+}
+function range(view) {
+  return view.script.offsetHeight - view.script.firstElementChild?.offsetHeight - view.screen.clientWidth * .09 || 0;
+}
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+function baseAt(time) {
+  if (active().mode === 'auto' || (active().mode === 'ltc' && !live.marks.length)) return clamp(time / active().duration, 0, 1);
+  const mark = live.marks.findLast(item => item.time <= time);
+  return mark ? clamp((mark.span.offsetTop - live.script.firstElementChild.offsetTop) / Math.max(1,range(live)), 0, 1) : 0;
+}
+function draw(view, pos, alert) {
+  if (!view) return;
+  const displacement = Math.max(0, range(view)) * pos;
+  view.script.style.transform = 'translateY(' + (-displacement) + 'px)';
+  if (view.alert.textContent !== alert) view.alert.textContent = alert;
+  view.alert.hidden = !alert;
+}
+function render() {
+  setText(live, active());
+  if (output) setText(output, active());
+  setText(next, songs[index + 1]);
+  draw(next, 0, '');
+  const numbers = numbering();
+  byId('nextTitle').textContent = songs[index + 1] ? 'A seguir · ' + numbers[index + 1] + ' ' + songs[index + 1].title : 'Fim do alinhamento';
+  const list = byId('songs');
+  list.replaceChildren();
+  songs.forEach((song, i) => {
+    const row = document.createElement('div');
+    row.className = 'song-row';
+    row.style.marginLeft = Math.min(depthOf(song),5)*9 + 'px';
+    const button = document.createElement('button');
+    button.textContent = numbers[i] + '  ' + (song.title || 'Sem título');
+    button.setAttribute('aria-current', i === index);
+    button.onclick = () => select(i);
+    const editor = document.createElement('button');
+    editor.textContent = 'Editar';
+    editor.setAttribute('aria-label','Editar ' + numbers[i] + ' ' + song.title);
+    editor.setAttribute('aria-pressed',song === editTarget);
+    editor.onclick = () => edit(i);
+    row.append(button,editor);
+    list.append(row);
+  });
+  const selected = editIndex();
+  byId('editingTitle').textContent = 'Editar ponto ' + numbers[selected];
+  for (const id of ['title','lyrics','mode','size','duration','ltcStart']) byId(id).value = editTarget[id] ?? '';
+  byId('prev').disabled = index === 0;
+  byId('nextBtn').disabled = index === songs.length - 1;
+  byId('up').disabled = byId('indent').disabled = previousSibling(selected) < 0;
+  byId('down').disabled = nextSibling(selected) < 0;
+  byId('outdent').disabled = !depthOf(editTarget);
+  byId('remove').disabled = index >= selected && index < branchEnd(selected);
+  byId('play').disabled = ['manual','ltc'].includes(active().mode);
+  draw(live, position, message);
+  draw(output, position, message);
+}
+function reset() { started = null; elapsed = 0; offset = 0; position = 0; }
+function select(i) {
+  if (i < 0 || i >= songs.length) return;
+  setFollow(false); index = i; editTarget = active(); reset(); render();
+}
+function nowElapsed() {
+  return clamp(elapsed + (started === null ? 0 : (performance.now() - started) / 1000), 0, active().duration);
+}
+function toggle() {
+  if (['manual','ltc'].includes(active().mode)) return;
+  if (started !== null) { elapsed = nowElapsed(); started = null; return; }
+  if (elapsed >= active().duration) reset();
+  offset = position - baseAt(elapsed);
+  started = performance.now();
+}
+function jog(fraction) {
+  setFollow(false);
+  position = clamp(position + fraction, 0, 1);
+  offset = position - baseAt(nowElapsed());
+  draw(live, position, message);
+  draw(output, position, message);
+}
+function bindScroll(view) {
+  let dragY = null;
+  view.screen.addEventListener('wheel', event => {
+    event.preventDefault();
+    jog(event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? view.screen.clientHeight : 1) / Math.max(1,range(view)));
+  }, {passive:false});
+  view.screen.onpointerdown = event => {
+    dragY = event.clientY;
+    view.screen.setPointerCapture(event.pointerId);
+  };
+  view.screen.onpointermove = event => {
+    if (dragY === null) return;
+    jog((dragY - event.clientY) / Math.max(1,range(view)));
+    dragY = event.clientY;
+  };
+  view.screen.onlostpointercapture = () => { dragY = null; };
+}
+bindScroll(live);
+function handleKeys(event) {
+  if ((event.target.closest?.('input, textarea, select') || (event.key === ' ' && event.target.closest?.('button'))) || event.altKey || event.ctrlKey || event.metaKey) return;
+  const action = {
+    ArrowLeft: () => select(index - 1), ArrowRight: () => select(index + 1),
+    ArrowUp: () => jog(-.06), ArrowDown: () => jog(.06), ' ': toggle
+  }[event.key];
+  if (action) { event.preventDefault(); action(); }
+}
+document.addEventListener('keydown',handleKeys);
+byId('open').onclick = () => {
+  if (window.pointTele) {
+    window.pointTele.openStage();
+    status('A saída abre automaticamente no segundo ecrã, se estiver ligado. Duplo clique para alternar o ecrã inteiro.');
+    return;
+  }
+  if (popup && !popup.closed) { popup.focus(); return; }
+  popup = window.open('', '_blank', 'popup,width=1120,height=630');
+  if (!popup) { status('Permite janelas pop-up e volta a abrir a saída TV.'); return; }
+  const doc = popup.document;
+  doc.documentElement.lang = 'pt-PT';
+  doc.title = 'TeamDuck Point Tele · Saída TV';
+  doc.head.append(byId('theme').cloneNode(true));
+  doc.body.className = 'output';
+  output = attach(doc.body);
+  doc.addEventListener('keydown', handleKeys);
+  output.screen.addEventListener('dblclick', () => {
+    if (doc.fullscreenElement) doc.exitFullscreen();
+    else doc.documentElement.requestFullscreen().catch(() => status('Usa o comando de ecrã inteiro do navegador na janela da TV.'));
+  });
+  setText(output, active());
+  bindScroll(output);
+  draw(output, position, message);
+  status('Move a janela para a TV e faz duplo clique para entrar em ecrã inteiro.');
+};
+for (const [id, action] of Object.entries({
+  prev:()=>select(index-1), nextBtn:()=>select(index+1), play:toggle, reset,
+  scrollUp:()=>jog(-.06), scrollDown:()=>jog(.06),
+  add:()=>insert(false), addChild:()=>insert(true), remove:removeBranch,
+  up:()=>move(-1), down:()=>move(1),
+  indent:()=>changeDepth(1), outdent:()=>changeDepth(-1),
+  clear:()=>{message='';expiryAt=Infinity;}
+})) byId(id).addEventListener('click',action);
+function move(step) {
+  const start = editIndex(), end = branchEnd(start);
+  const sibling = step < 0 ? previousSibling(start) : nextSibling(start);
+  if (sibling < 0) return;
+  const destination = step < 0 ? sibling : branchEnd(sibling)-(end-start);
+  changeOrder(() => songs.splice(destination,0,...songs.splice(start,end-start)));
+}
+for (const id of ['title','lyrics','mode','size','duration','ltcStart']) {
+  const field = byId(id);
+  field.addEventListener(['duration','mode'].includes(id) ? 'change' : 'input', () => {
+    if (id === 'duration') field.value = clamp(Math.round(Number(field.value) || 1),1,86400);
+    editTarget[id] = ['duration','size'].includes(id) ? Number(field.value) : field.value;
+    if (id === 'mode' && editTarget === active()) reset();
+    if (id === 'duration' && editTarget === active() && elapsed > active().duration) elapsed = active().duration;
+    const start = field.selectionStart, end = field.selectionEnd;
+    save(); render();
+    if (start !== null) field.setSelectionRange(start,end);
+  });
+}
+byId('alertForm').onsubmit = event => {
+  event.preventDefault();
+  const field = byId('message');
+  sendAlert(field.value,Number(byId('expiry').value));
+  field.value = '';
+};
+function sendAlert(text,seconds) {
+  message = text.trim();
+  expiryAt = seconds ? performance.now()+seconds*1000 : Infinity;
+}
+let remoteEnabled = false, lastRemotePublish = 0;
+const remoteActions = {
+  prev:()=>select(index-1), next:()=>select(index+1), play:toggle, reset:()=>{setFollow(false);reset();},
+  up:()=>jog(-.06), down:()=>jog(.06), clear:()=>sendAlert('',0),
+  alert:text=>sendAlert(text,Number(byId('expiry').value)), cue:select,
+  ltc:()=>{if(capture)setFollow(!following);}
+};
+window.pointTele?.onRemoteCommand?.(({action,value})=>{
+  if (remoteEnabled && Object.hasOwn(remoteActions,action)) remoteActions[action](value);
+});
+byId('remoteButton').onclick=()=>byId('remoteDialog').showModal();
+byId('remoteToggle').onclick=async()=>{
+  const button=byId('remoteToggle'), list=byId('remoteLinks');
+  const status=byId('remoteStatus');
+  button.disabled=true;
+  try{
+    if(!window.pointTele?.startRemote) throw new Error('Disponível na aplicação de computador.');
+    if(remoteEnabled){
+      await window.pointTele.stopRemote();
+      remoteEnabled=false;
+      list.replaceChildren();
+      status.textContent='Remoto desligado.';
+    }else{
+      const links=await window.pointTele.startRemote();
+      remoteEnabled=links.length>0;
+      status.textContent=remoteEnabled?'Remoto ativo.':'Nenhuma ligação IPv4 local encontrada.';
+      for(const row of links){
+        const title=document.createElement('p');
+        title.textContent='Rede · '+row.address;
+        list.append(title);
+        for(const [label,url] of [['Só visão',row.view],['Operador',row.control]]){
+          const field=document.createElement('label');
+          field.textContent=label+' ';
+          const address=document.createElement('input');
+          address.value=url;
+          address.readOnly=true;
+          address.style.width='100%';
+          address.onclick=()=>address.select();
+          field.append(address);
+          list.append(field);
+        }
+      }
+    }
+  }catch(error){status.textContent=error.message;}
+  finally{
+    button.disabled=false;
+    button.textContent=remoteEnabled?'Desligar remoto':'Ligar remoto';
+  }
+};
+function tick() {
+  if (output && popup.closed) output = null;
+  if (performance.now() >= expiryAt) { message = ''; expiryAt = Infinity; }
+  const time = following ? elapsed : nowElapsed();
+  if (started !== null) {
+    position = clamp(baseAt(time) + offset, 0, 1);
+    if (time >= active().duration) { elapsed = time; started = null; }
+  }
+  const playText = started === null ? (elapsed > 0 && elapsed < active().duration ? 'Retomar' : 'Iniciar') : 'Pausar';
+  if (byId('play').textContent !== playText) byId('play').textContent = playText;
+  const clock = [Math.floor(time / 60),Math.floor(time % 60)].map(n=>String(n).padStart(2,'0')).join(':');
+  if (byId('clock').value !== clock) byId('clock').value = clock;
+  draw(live, position, message); draw(output, position, message);
+  if (window.pointTele) {
+    const currentFrame = {text:live.script.textContent,size:active().size,position,message};
+    const frame = JSON.stringify(currentFrame);
+    if (frame !== published) {
+      window.pointTele.publish(JSON.parse(frame));
+      published = frame;
+    }
+    const now=performance.now();
+    if(remoteEnabled && now-lastRemotePublish>=150){
+      const numbers=numbering();
+      window.pointTele.publishRemote({frame:currentFrame,index,clock,playing:started!==null,
+        canPlay:!byId('play').disabled,ltc:following,canFollow:!!capture,
+        cues:songs.map((song,i)=>numbers[i]+' '+song.title)});
+      lastRemotePublish=now;
+    }
+  }
+  if (capture && performance.now() - lastFrameAt > 450)
+    byId('ltcStatus').textContent = 'Sem LTC válido · posição mantida';
+}
+let capture = null, following = false, lastFrameAt = -Infinity, published = '';
+function setFollow(value) {
+  following = value;
+  byId('ltcFollow').textContent = value ? 'Assumir controlo manual' : 'Seguir LTC';
+  if (value) started = null;
+}
+byId('ltcFollow').onclick = () => setFollow(!following);
+function parseStart(text) {
+  const match = /^(\d{2}):([0-5]\d):([0-5]\d)[:;](\d{2})$/.exec(text);
+  if (!match) return null;
+  const [hour,minute,second,frame] = match.slice(1).map(Number);
+  return hour < 24 ? {hour,minute,second,frame} : null;
+}
+function frameCount(tc, nominal, drop) {
+  const minutes = tc.hour * 60 + tc.minute;
+  const skip = drop ? 2 * (minutes - Math.floor(minutes / 10)) : 0;
+  return ((minutes*60+tc.second)*nominal+tc.frame)-skip;
+}
+const cadence = [23.976,24,25,29.97,30];
+function onLTC(tc) {
+  const fixed = Number(byId('ltcRate').value);
+  const detected = cadence.reduce((best,n) => Math.abs(n-tc.rate)<Math.abs(best-tc.rate) ? n : best,25);
+  const rate = fixed || (tc.drop ? 29.97 : detected);
+  const nominal = Math.round(rate), drop = tc.drop && nominal === 30;
+  if (tc.frame >= nominal || (tc.drop && nominal !== 30)) return;
+  lastFrameAt = performance.now();
+  const clock = [tc.hour,tc.minute,tc.second,tc.frame].map(n=>String(n).padStart(2,'0'));
+  byId('ltcStatus').textContent = clock.slice(0,3).join(':')+(drop?';':':')+clock[3]+' · '+rate+' fps';
+  if (!following) return;
+  const current = frameCount(tc,nominal,drop);
+  let target = index;
+  const relative = song => {
+    const start = parseStart(song.ltcStart || '00:00:00:00');
+    if (!start || start.frame >= nominal) return NaN;
+    const day = frameCount({hour:24,minute:0,second:0,frame:0},nominal,drop);
+    return ((current-frameCount(start,nominal,drop)+day)%day)/rate;
+  };
+  if (byId('ltcSelect').value === 'show') {
+    target = songs.findIndex(song => song.mode === 'ltc' && song.ltcStart && relative(song) < song.duration);
+    if (target < 0) return;
+  }
+  if (songs[target].mode !== 'ltc') return;
+  if (target !== index) { index = target; reset(); render(); }
+  const time = relative(active());
+  if (!Number.isFinite(time) || time > active().duration) return;
+  elapsed = time;
+  position = baseAt(time);
+}
+async function stopLTC() {
+  const activeCapture = capture;
+  capture = null;
+  setFollow(false);
+  byId('ltcFollow').disabled = true;
+  byId('ltcConnect').textContent = 'Ligar entrada LTC';
+  if (activeCapture) {
+    activeCapture.stream.getTracks().forEach(track=>track.stop());
+    await activeCapture.context.close();
+  }
+}
+async function connectLTC() {
+  const button = byId('ltcConnect');
+  button.disabled = true;
+  let stream, context;
+  try {
+    await stopLTC();
+    const device = byId('ltcDevice').value;
+    const audio = {echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+    if (device) audio.deviceId = {exact:device};
+    stream = await navigator.mediaDevices.getUserMedia({audio});
+    context = new AudioContext();
+    await context.audioWorklet.addModule('ltc-worklet.js');
+    const node = new AudioWorkletNode(context,'ltc-reader');
+    const source = context.createMediaStreamSource(stream);
+    // The worklet leaves its output silent.
+    source.connect(node).connect(context.destination);
+    node.port.onmessage = ({data}) => { if (capture?.node === node) onLTC(data); };
+    capture = {stream,context,node};
+    lastFrameAt = -Infinity;
+    updateChannel();
+    await context.resume();
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    byId('ltcDevice').replaceChildren(new Option('Entrada predefinida',''),
+      ...devices.filter(d=>d.kind === 'audioinput' && d.deviceId !== 'default')
+        .map((d,i)=>new Option(d.label || ('Entrada '+(i+1)),d.deviceId)));
+    byId('ltcDevice').value = device;
+    byId('ltcFollow').disabled = false;
+    button.textContent = 'Desligar entrada LTC';
+  } catch (error) {
+    capture = null;
+    stream?.getTracks().forEach(track=>track.stop());
+    if (context && context.state !== 'closed') await context.close();
+    byId('ltcStatus').textContent = 'Entrada indisponível · ' + error.message;
+  } finally { button.disabled = false; }
+}
+function updateChannel() {
+  const field = byId('ltcChannel');
+  field.value = clamp(Math.floor(Number(field.value) || 1),1,64);
+  capture?.node.port.postMessage({channel:Number(field.value)-1});
+}
+byId('ltcChannel').onchange = updateChannel;
+byId('ltcDevice').onchange = () => { if (capture) connectLTC(); };
+byId('ltcConnect').onclick = async () => {
+  if (capture) { await stopLTC(); byId('ltcStatus').textContent = 'Entrada desligada'; }
+  else await connectLTC();
+};
+const updateDialog = byId('updateDialog');
+const downloadButton = byId('updateDownload');
+let updateAvailable = false;
+function showUpdate() {
+  if (!updateDialog.open) updateDialog.showModal();
+}
+async function checkUpdates(interactive) {
+  if (interactive) {
+    showUpdate();
+    byId('updateStatus').textContent = 'A verificar novas versões…';
+    downloadButton.hidden = true;
+  }
+  try {
+    const result = await window.pointTele?.checkUpdates();
+    if (!result) throw new Error('A verificação está disponível na aplicação de computador.');
+    updateAvailable = result.state === 'available';
+    if (interactive || updateAvailable) {
+      downloadButton.hidden = !updateAvailable;
+      byId('updateNotes').textContent = result.notes || '';
+      byId('updateStatus').textContent = updateAvailable ? 'Versão ' + result.version + ' disponível.' :
+        result.state === 'current' ? 'A versão ' + result.version + ' está atualizada.' :
+        'O canal de atualizações está indisponível.';
+      byId('updates').textContent = updateAvailable ? 'Atualizar · ' + result.version : 'Atualizar';
+    }
+  } catch (error) {
+    if (interactive) byId('updateStatus').textContent = error.message || 'Não foi possível verificar atualizações.';
+  }
+}
+downloadButton.onclick = async () => {
+  if (!updateAvailable) return;
+  try { await window.pointTele.downloadUpdate(); }
+  catch { byId('updateStatus').textContent = 'Não foi possível abrir o instalador.'; }
+};
+byId('updates').onclick = () => checkUpdates(true);
+if (window.pointTele) setTimeout(()=>checkUpdates(false),2000);
+render(); tick();
+setInterval(tick, 25);
+</script>
+</html>
