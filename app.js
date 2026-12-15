@@ -99,14 +99,14 @@ $('registerForm').onsubmit=async e=>{
  try{
   const result=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+'/',data:{full_name,phone,technical_registration:true}}});
   if(result.error){const code=result.error.code||'';
-   if(code==='over_email_send_rate_limit'){
-    // The provider did not accept the email. Preserve only the contact request.
+   if(code==='over_email_send_rate_limit'||code==='unexpected_failure'||(Number(result.error.status)>=500&&Number(result.error.status)<=599)){
+    // Preserve only the contact request when the email quota or server fails. Never infer account creation.
     const queued=await sb.functions.invoke('technical-registration-backlog',{body:{action:'queue',full_name,email,phone}});
     if(!queued.error&&queued.data?.ok===true&&queued.data?.queued===true){
-     registrationComplete(form,email,'Pedido de contacto guardado. O envio de confirmação está temporariamente indisponível. Ainda não foi criada uma conta; volta a concluir o registo quando o serviço estiver disponível. A administração tem o teu contacto.');
+     registrationComplete(form,email,code==='over_email_send_rate_limit'?'Pedido de contacto guardado. O envio de confirmação está temporariamente indisponível. Ainda não foi criada uma conta; volta a concluir o registo quando o serviço estiver disponível. A administração tem o teu contacto.':'Pedido de contacto guardado. Não foi possível confirmar a criação da conta devido a uma falha temporária do servidor. A administração tem o teu contacto. Volta a concluir o registo quando o serviço estiver disponível.');
      return;
     }
-    err.textContent='O envio de e-mail está temporariamente indisponível e não foi possível guardar o pedido de contacto. Os dados continuam no formulário.';return;
+    err.textContent='O serviço está temporariamente indisponível e não foi possível guardar o pedido de contacto. Os dados continuam no formulário.';return;
    }
    err.textContent=code==='over_request_rate_limit'?'Limite temporário de pedidos. Tenta novamente mais tarde.':code==='weak_password'?'Escolhe uma password mais forte.':'Não foi possível efetuar o registo. Verifica os dados e tenta novamente.';return
   }

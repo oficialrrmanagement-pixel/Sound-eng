@@ -63,3 +63,12 @@ test('unconfirmed write remains open instead of falsely marking saved',async()=>
  const x=await setup({signedIn:true,invoke:async(_name,body,{current})=>({data:{ok:true,profile:{...current}}})});
  try{await x.openProfile();x.q('memberPhone').value='912345678';x.submit('memberForm');await wait();assert(x.q('memberDialog').open);assert.match(x.q('memberSaveStatus').textContent,/não confirmou/);assert.equal(x.q('memberPhone').value,'912345678');assert.equal(x.q('memberNotice').textContent,'')}finally{x.close()}
 });
+
+test('SMTP 535 mapped to unexpected_failure preserves only contact and states account creation is unconfirmed',async()=>{
+ const x=await setup({url:'/?registo=1',signup:async()=>({error:{code:'unexpected_failure',status:500,message:'Error sending confirmation email'}}),invoke:async()=>({data:{ok:true,queued:true}})});
+ try{x.fillRegister();x.submit('registerForm');await wait();assert(x.q('registerScreen').classList.contains('hidden'));const call=x.calls.find(r=>r.name==='technical-registration-backlog');assert.deepEqual(Object.keys(call.body).sort(),['action','email','full_name','phone']);assert.match(x.q('loginNotice').textContent,/Não foi possível confirmar a criação da conta/);assert.equal(x.q('registerPassword').value,'');}finally{x.close()}
+});
+test('SMTP failure and failed contact queue leaves form open and never says saved',async()=>{
+ const x=await setup({url:'/?registo=1',signup:async()=>({error:{status:503}}),invoke:async()=>({error:{message:'unavailable'}})});
+ try{x.fillRegister();x.submit('registerForm');await wait();assert(!x.q('registerScreen').classList.contains('hidden'));assert.equal(x.q('registerEmail').value,'new@example.invalid');assert.match(x.q('registerError').textContent,/não foi possível guardar o pedido de contacto/);assert.equal(x.q('loginNotice').textContent,'')}finally{x.close()}
+});
