@@ -79,7 +79,7 @@ jobs:
           /usr/bin/perl -e 'alarm shift; exec @ARGV' 60 '/Applications/Team Duck Live Rack.app/Contents/MacOS/Team Duck Live Rack' --td-test-repatch "$RUNNER_TEMP/LiveRack-Espanol.png"
           test -s "$RUNNER_TEMP/LiveRack-Espanol.png"
       - name: Package the signed universal bundle for the existing download channel
-        if: matrix.arch == 'arm64'
+        if: matrix.arch == 'x86_64'
         shell: bash
         run: |
           set -euo pipefail
@@ -94,7 +94,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$work/components.plist"
           pkgbuild --root "$work/pkgroot" --component-plist "$work/components.plist" --identifier pt.teamduck.liverack.pkg --version 0.4.9 --install-location /Applications Team_Duck_Live_Rack_0.4.9_Universal.pkg
       - uses: actions/upload-artifact@v4
-        if: matrix.arch == 'arm64'
+        if: matrix.arch == 'x86_64'
         with:
           name: LiveRack-Universal
           path: |
