@@ -27,7 +27,7 @@ jobs:
           cp point-tele-updater/* point-tele-build/
           cp point-tele-update-base/* point-tele-build/
           cd point-tele-build
-      - name: Build universal macOS installer
+      - name: Build universal macOS installer and update helper
         working-directory: point-tele-build
         run: |
           npm ci
