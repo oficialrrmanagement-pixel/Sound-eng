@@ -15,4 +15,4 @@ done
 lipo -create build/TeamDuckCalendarBridge-arm64 build/TeamDuckCalendarBridge-x86_64 -output "$APP/Contents/MacOS/TeamDuckCalendarBridge"
 codesign --force --sign - --timestamp=none "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
-ditto -c -k --sequesterRsrc --keepParent "$APP" "build/Team-Duck-Calendar-Bridge-macOS-beta.zip"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "build/Team-Duck-Calendar-Bridge-0.2-macOS-beta.zip"

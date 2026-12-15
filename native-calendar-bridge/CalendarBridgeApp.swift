@@ -51,9 +51,12 @@ struct SavedAssociation: Codable {
     @Published var busy = false
     @Published var connected = false
     @Published var hasCalendarAccess = false
+    @Published var calendarStatus = "Calendários por autorizar"
+    @Published var sourceCount = 0
     @Published var startDate = Calendar.current.date(byAdding:.year,value:-2,to:Date()) ?? Date()
     @Published var endDate = Calendar.current.date(byAdding:.year,value:3,to:Date()) ?? Date()
-    private let store = EKEventStore()
+    private var store = EKEventStore()
+    private var readingCalendars = false
     private var client: CalendarClient?
     @Published private var associations = [SavedAssociation]()
     private var cachedLocal = [String:EKEvent]()
@@ -74,22 +77,107 @@ struct SavedAssociation: Codable {
         if let c = CredentialStore.get() { await connect(c) }
         await authorizeCalendars()
     }
+    private func fullCalendarAccess() -> Bool {
+        let status=EKEventStore.authorizationStatus(for:.event)
+        if #available(macOS 14.0, *) { return status == .fullAccess }
+        return status == .authorized
+    }
+    func openPrivacySettings() {
+        if let url=URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {NSWorkspace.shared.open(url)}
+    }
+    func openNativeCalendar() {
+        if let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.apple.iCal"){NSWorkspace.shared.open(url)}
+    }
+    func openTeamDuck() {
+        if let url=URL(string:"https://technical.teamduck.pt"){NSWorkspace.shared.open(url)}
+    }
+    private func listCalendarSources() -> [NativeCalendar] {
+        // EventKit can briefly return an empty list after permission changes
+        // or account sync. Include calendars exposed by each existing source.
+        let sources=store.sources
+        sourceCount=sources.count
+        let all=store.calendars(for:.event)+sources.flatMap{Array($0.calendars(for:.event))}
+        var unique=[String:NativeCalendar]()
+        for cal in all {
+            unique[cal.calendarIdentifier]=NativeCalendar(id:cal.calendarIdentifier,name:cal.title,source:cal.source.title,writable:cal.allowsContentModifications)
+        }
+        return unique.values.sorted {($0.source+" "+$0.name).localizedCaseInsensitiveCompare($1.source+" "+$1.name) == .orderedAscending}
+    }
     func authorizeCalendars() async {
+        guard !readingCalendars,!busy else{return}
+        readingCalendars=true;defer{readingCalendars=false}
+        calendarStatus="A verificar a autorização do Mac…"
         do {
-            let allowed: Bool
-            if #available(macOS 14.0, *) { allowed = try await store.requestFullAccessToEvents() }
-            else { allowed = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool,Error>) in
-                store.requestAccess(to:.event) { granted, error in
-                    if let error { continuation.resume(throwing:error) } else { continuation.resume(returning:granted) }
+            if !fullCalendarAccess() {
+                let allowed: Bool
+                if #available(macOS 14.0, *) {allowed=try await store.requestFullAccessToEvents()}
+                else {allowed=try await withCheckedThrowingContinuation { (continuation:CheckedContinuation<Bool,Error>) in
+                    store.requestAccess(to:.event){granted,error in if let error{continuation.resume(throwing:error)}else{continuation.resume(returning:granted)}}
+                }}
+                if !allowed || !fullCalendarAccess() {
+                    hasCalendarAccess=false;calendars=[];sourceCount=0
+                    calendarStatus="Sem acesso completo aos calendários."
+                    message="Nas Definições do Sistema → Privacidade e segurança → Calendários, permite Acesso completo a Team Duck Calendar Bridge. Depois carrega em Atualizar calendários."
+                    return
                 }
-            }}
-            hasCalendarAccess = allowed
-            if allowed {
-                calendars = store.calendars(for:.event).map { NativeCalendar(id:$0.calendarIdentifier,name:$0.title,source:$0.source.title,writable:$0.allowsContentModifications) }.sorted { ($0.source+" "+$0.name).localizedCaseInsensitiveCompare($1.source+" "+$1.name) == .orderedAscending }
-                restoreSelection()
-                message = "Seleciona o artista e o calendário original. Só o calendário escolhido será consultado."
-            } else { message = "Permissão recusada. Autoriza Calendários nas Definições do Sistema → Privacidade e segurança." }
-        } catch { message = "Não foi possível obter acesso aos calendários." }
+                // A new store after the OS grants access avoids retaining the
+                // pre-authorization view of accounts/calendars.
+                store=EKEventStore()
+            }
+            hasCalendarAccess=true
+            await refreshCalendarsAfterAccess()
+        }catch {
+            hasCalendarAccess=false;calendars=[];sourceCount=0
+            calendarStatus="Não foi possível autorizar os calendários."
+            message="Confirma o acesso completo nas Definições do Sistema e tenta atualizar novamente."
+        }
+    }
+    private func refreshCalendarsAfterAccess() async {
+        let previous=selectedCalendar
+        calendarStatus="A procurar calendários neste Mac…"
+        store.refreshSourcesIfNecessary()
+        var found=listCalendarSources()
+        // Shared or remote accounts can arrive a little after the first refresh.
+        for delay in [UInt64(350_000_000),UInt64(900_000_000),UInt64(1_500_000_000)] where found.isEmpty {
+            try? await Task.sleep(nanoseconds:delay)
+            store.refreshSourcesIfNecessary()
+            found=listCalendarSources()
+        }
+        if found.isEmpty {
+            // No pending writes exist here. Reinitialize the local EventKit store,
+            // not the calendars, to release stale source caches.
+            store=EKEventStore()
+            store.refreshSourcesIfNecessary()
+            found=listCalendarSources()
+        }
+        calendars=found
+        calendarStatus="\(calendars.count) calendários encontrados em \(sourceCount) contas/origens."
+        if calendars.isEmpty {
+            message="O Mac autorizou o acesso, mas devolveu zero calendários. Abre a app Calendário, confirma que as contas e partilhas aparecem e carrega em Atualizar calendários."
+        } else {
+            if calendars.contains(where:{$0.id==previous}) {selectedCalendar=previous}
+            else {restoreSelection()}
+            message=connected ? "Escolhe o artista e o calendário original." : "Calendários encontrados. Liga a Team Duck para associar os teus artistas."
+        }
+    }
+    func reloadCalendars() async {
+        guard !readingCalendars,!busy else{return}
+        if !fullCalendarAccess() {
+            hasCalendarAccess=false;calendars=[];sourceCount=0
+            await authorizeCalendars();return
+        }
+        readingCalendars=true;defer{readingCalendars=false}
+        hasCalendarAccess=true
+        await refreshCalendarsAfterAccess()
+    }
+    func onMacActivated() async {
+        guard !readingCalendars,!busy else{return}
+        if fullCalendarAccess() {
+            if !hasCalendarAccess || calendars.isEmpty {await reloadCalendars()}
+        }else if hasCalendarAccess {
+            hasCalendarAccess=false;calendars=[];sourceCount=0;rows=[]
+            calendarStatus="Autorização dos calendários alterada. Atualiza a lista."
+        }
     }
     func connect(_ c: Credentials) async {
         guard c.valid() else { message = "Ligação Team Duck inválida."; return }
@@ -101,6 +189,7 @@ struct SavedAssociation: Codable {
             let allowed = Set(list.map(\.href)); associations=associations.filter{allowed.contains($0.artistHref)};persist()
             if !artists.contains(where:{$0.href == selectedArtist}) { selectedArtist = artists.first?.href ?? "" }
             restoreSelection(); message = "Ligação segura ativa. Escolhe um calendário por artista."
+            if fullCalendarAccess() && calendars.isEmpty {hasCalendarAccess=true;await refreshCalendarsAfterAccess()}
         } catch { message = error.localizedDescription }
     }
     func acceptSetup(_ input: String) async {
@@ -372,6 +461,7 @@ struct BridgeView: View {
     @State private var confirmAuto=false
     private let syncTimer=Timer.publish(every:60,on:.main,in:.common).autoconnect()
     @State private var showConfirmation=false
+    @State private var showOptions=false
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
@@ -385,9 +475,10 @@ struct BridgeView: View {
             }
             if !model.connected {
                 VStack(alignment:.leading,spacing:8) {
-                    Text("Na Team Duck, em Ligar agenda, cria uma associação para este Mac. Abre o link de configuração ou utiliza os dados CalDAV como alternativa.").font(.callout)
-                    HStack {TextField("Ligação de configuração Team Duck",text:$setup).textFieldStyle(.roundedBorder);Button("Ligar"){let input=setup;setup="";Task{await model.acceptSetup(input)}}.disabled(setup.isEmpty || model.busy)}
-                    DisclosureGroup("Configuração manual",isExpanded:$manual){
+                    Text("1. Abre a Team Duck e escolhe Ligar agenda → Usar os meus calendários.").font(.callout)
+                    HStack {Button("Abrir Team Duck"){model.openTeamDuck()}.buttonStyle(.borderedProminent);Button("Colar ligação e ligar"){if let link=NSPasteboard.general.string(forType:.string),!link.isEmpty{Task{await model.acceptSetup(link)}}else{model.message="Copia primeiro a ligação que aparece na Team Duck."}}.disabled(model.busy)}
+                    DisclosureGroup("Mais opções",isExpanded:$manual){
+                        HStack {TextField("Ligação de configuração Team Duck",text:$setup).textFieldStyle(.roundedBorder);Button("Ligar"){let input=setup;setup="";Task{await model.acceptSetup(input)}}.disabled(setup.isEmpty || model.busy)}
                         TextField("Utilizador do dispositivo",text:$username).textFieldStyle(.roundedBorder)
                         SecureField("Palavra-passe do calendário",text:$password).textFieldStyle(.roundedBorder)
                         Button("Associar"){let u=username,p=password;password="";Task{await model.connectManual(username:u,password:p)}}.disabled(username.isEmpty || password.isEmpty || model.busy)
@@ -395,10 +486,22 @@ struct BridgeView: View {
                 }
                 Divider()
             }
-            if !model.hasCalendarAccess {
-                Button("Autorizar acesso aos calendários"){Task{await model.authorizeCalendars()}}
-                Text("O Mac pede acesso aos calendários; apenas o calendário escolhido por artista será lido e sincronizado. Nenhum dado de outros calendários é enviado.").font(.caption).foregroundStyle(.secondary)
-            }
+            VStack(alignment:.leading,spacing:7) {
+                HStack {
+                    Image(systemName:model.hasCalendarAccess && !model.calendars.isEmpty ? "checkmark.circle.fill" : "calendar.badge.exclamationmark")
+                        .foregroundStyle(model.hasCalendarAccess && !model.calendars.isEmpty ? Color.green : Color.orange)
+                    Text(model.calendarStatus).font(.callout.bold())
+                    Spacer()
+                    Button(model.hasCalendarAccess ? "Atualizar calendários" : "Autorizar calendários"){Task{await model.reloadCalendars()}}.disabled(model.busy)
+                }
+                if !model.hasCalendarAccess || model.calendars.isEmpty {
+                    HStack {
+                        Button("Abrir Definições de Privacidade"){model.openPrivacySettings()}
+                        Button("Abrir Calendário"){model.openNativeCalendar()}
+                    }
+                    Text("O Mac precisa de Acesso completo aos calendários. A Team Duck só consulta e sincroniza o calendário que escolheres.").font(.caption).foregroundStyle(.secondary)
+                }
+            }.padding(12).background(RoundedRectangle(cornerRadius:10).fill(Color.gray.opacity(0.08)))
             HStack(alignment:.top,spacing:16) {
                 VStack(alignment:.leading){
                     Text("Artista na Team Duck").font(.caption)
@@ -412,11 +515,16 @@ struct BridgeView: View {
                 }
             }.disabled(model.busy)
             HStack {
-                DatePicker("De",selection:$model.startDate,displayedComponents:.date).onChange(of:model.startDate){_ in model.selectionChanged()}
-                DatePicker("Até",selection:$model.endDate,displayedComponents:.date).onChange(of:model.endDate){_ in model.selectionChanged()}
                 Spacer()
-                Button("Desassociar"){confirmForget=true}.disabled(model.selectedArtist.isEmpty || model.busy)
                 Button("Comparar datas"){Task{await model.preview()}}.buttonStyle(.borderedProminent).disabled(!model.canPreview)
+            }
+            DisclosureGroup("Intervalo e opções",isExpanded:$showOptions){
+                HStack {
+                    DatePicker("De",selection:$model.startDate,displayedComponents:.date).onChange(of:model.startDate){_ in model.selectionChanged()}
+                    DatePicker("Até",selection:$model.endDate,displayedComponents:.date).onChange(of:model.endDate){_ in model.selectionChanged()}
+                    Spacer()
+                    Button("Desassociar"){confirmForget=true}.disabled(model.selectedArtist.isEmpty || model.busy)
+                }
             }.disabled(model.busy)
             HStack {
                 Button(model.autoActive ? "Pausar atualização automática" : "Ativar atualização automática"){if model.autoActive{model.setAuto(false)}else{confirmAuto=true}}.disabled(!model.canPreview)
@@ -440,6 +548,7 @@ struct BridgeView: View {
             Text(model.message).font(.callout).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
         }.padding(20)
         .onReceive(syncTimer){_ in Task{await model.backgroundSync()}}
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in Task{await model.onMacActivated()}}
         .alert("Ativar atualização automática?",isPresented:$confirmAuto){
             Button("Cancelar",role:.cancel){}
             Button("Ativar"){model.setAuto(true)}

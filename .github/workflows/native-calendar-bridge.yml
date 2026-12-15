@@ -18,6 +18,6 @@ jobs:
         run: bash native-calendar-bridge/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Team-Duck-Calendar-Bridge-macOS-beta
-          path: native-calendar-bridge/build/Team-Duck-Calendar-Bridge-macOS-beta.zip
+          name: Team-Duck-Calendar-Bridge-0.2-macOS-beta
+          path: native-calendar-bridge/build/Team-Duck-Calendar-Bridge-0.2-macOS-beta.zip
           retention-days: 14
