@@ -14,18 +14,60 @@ async function activeUser(req){
  if(!p?.active)throw fail('Conta inativa.',403);
  return {user:data.user,profile:p}
 }
+const hex=b=>Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');
+const unhex=s=>Uint8Array.from(s.match(/../g)||[],x=>parseInt(x,16));
+async function tokenKey(token){return crypto.subtle.importKey('raw',unhex(token),{name:'AES-GCM'},false,['encrypt','decrypt'])}
+async function createSetup(device,secret){
+ const token=newSecret(),iv=crypto.getRandomValues(new Uint8Array(12));
+ const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},await tokenKey(token),new TextEncoder().encode(secret));
+ // The URL is short-lived and single-use; the CalDAV password itself is never in the URL or stored unencrypted.
+ await service.from('technical_calendar_setup').delete().lt('expires_at',new Date().toISOString());
+ checked(await service.from('technical_calendar_setup').insert({token_hash:await hash(token),device_id:device.id,encrypted_secret:hex(encrypted),iv:hex(iv),expires_at:new Date(Date.now()+10*60000).toISOString()}));
+ return BASE.replace('technical-device-caldav/','technical-device-link')+'?profile='+token
+}
+function appleProfile(d,secret){
+ const str=(k,v)=>'<key>'+k+'</key><string>'+esc(v)+'</string>';
+ const account='pt.teamduck.technical.calendar.'+d.id;
+ const principal=BASE+'u/'+d.user_id+'/principal/';
+ return '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>'+str('PayloadType','Configuration')+'<key>PayloadVersion</key><integer>1</integer>'+str('PayloadIdentifier',account)+str('PayloadUUID',crypto.randomUUID().toUpperCase())+str('PayloadDisplayName','Team Duck Technical · Agenda')+str('PayloadOrganization','Team Duck')+str('PayloadDescription','Associa apenas os calendários Team Duck Technical. Sem acesso ao e-mail ou gestão do dispositivo.')+'<key>PayloadContent</key><array><dict>'+str('PayloadType','com.apple.caldav.account')+'<key>PayloadVersion</key><integer>1</integer>'+str('PayloadIdentifier',account+'.caldav')+str('PayloadUUID',crypto.randomUUID().toUpperCase())+str('PayloadDisplayName','Team Duck Technical')+str('CalDAVAccountDescription','Team Duck Technical')+str('CalDAVHostName',new URL(BASE).hostname)+'<key>CalDAVPort</key><integer>443</integer><key>CalDAVUseSSL</key><true/>'+str('CalDAVPrincipalURL',principal)+str('CalDAVUsername',d.id)+str('CalDAVPassword',secret)+'</dict></array></dict></plist>';
+}
+async function downloadProfile(req){
+ const safeHeaders={'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
+ const token=new URL(req.url).searchParams.get('profile')||'';
+ if(!/^[a-f0-9]{64}$/.test(token))return new Response('Ligação inválida.',{status:404,headers:safeHeaders});
+ if(req.method==='HEAD')return new Response(null,{status:200,headers:{...safeHeaders,'Content-Type':'application/x-apple-aspen-config'}});
+ try{
+  const setup=checked(await service.from('technical_calendar_setup').delete().eq('token_hash',await hash(token)).gt('expires_at',new Date().toISOString()).select('device_id,encrypted_secret,iv').maybeSingle());
+  if(!setup)return new Response('Ligação expirada ou já utilizada. Cria uma nova associação.',{status:410,headers:safeHeaders});
+  const device=checked(await service.from('technical_devices').select('id,user_id,secret_hash').eq('id',setup.device_id).is('revoked_at',null).maybeSingle());
+  if(!device)return new Response('Dispositivo revogado.',{status:403,headers:safeHeaders});
+  const profile=checked(await service.from('profiles').select('active').eq('id',device.user_id).maybeSingle());
+  if(!profile?.active)return new Response('Conta inativa.',{status:403,headers:safeHeaders});
+  const secret=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unhex(setup.iv)},await tokenKey(token),unhex(setup.encrypted_secret)));
+  if(await hash(secret)!==device.secret_hash)return new Response('Ligação inválida.',{status:403,headers:safeHeaders});
+  return new Response(appleProfile(device,secret),{headers:{...safeHeaders,'Content-Type':'application/x-apple-aspen-config','Content-Disposition':'attachment; filename="Team-Duck-Technical.mobileconfig"'}});
+ }catch{return new Response('Não foi possível descarregar o perfil.',{status:503,headers:safeHeaders})}
+}
 async function emailInvite(){throw fail('Usa a área Substituições para enviar propostas.',410);}
 Deno.serve(async req=>{
+ if(req.method==='GET'||req.method==='HEAD')return downloadProfile(req);
  if(req.method==='OPTIONS')return reply(req,{},200);
  if(req.method!=='POST')return reply(req,{error:'Método inválido'},405);
  try{
  const {user,profile}=await activeUser(req);const body=await req.json();const id=user.id;
- if(body.action==='list')return reply(req,{devices:checked(await service.from('technical_devices').select('id,label,platform,created_at,last_seen_at,revoked_at').eq('user_id',id).order('created_at',{ascending:false})),email:profile.email||user.email||null,mail_configured:!!(env('RESEND_API_KEY')&&env('TEAM_DUCK_FROM_EMAIL'))});
+ if(body.action==='list')return reply(req,{devices:checked(await service.from('technical_devices').select('id,label,platform,created_at,last_seen_at,revoked_at,calendar_mode').eq('user_id',id).order('created_at',{ascending:false})),email:profile.email||user.email||null,mail_configured:!!(env('RESEND_API_KEY')&&env('TEAM_DUCK_FROM_EMAIL'))});
  if(body.action==='pair'){
   const label=String(body.label||'').trim();if(!label||label.length>80||!['mac','iphone','ipad','android','windows','other'].includes(body.platform))throw fail('Nome ou tipo de dispositivo inválido.');
   const existing=await service.from('technical_devices').select('id',{count:'exact',head:true}).eq('user_id',id).is('revoked_at',null);if(existing.error)throw fail('Não foi possível validar dispositivos.',503);if((existing.count||0)>=15)throw fail('Limite de 15 dispositivos ativos.',409);
-  const secret=newSecret(), device=checked(await service.from('technical_devices').insert({user_id:id,label,platform:body.platform,secret_hash:await hash(secret)}).select('id,label,platform').single());
-  return reply(req,{device,server:BASE,username:device.id,password:secret});
+  const secret=newSecret(), device=checked(await service.from('technical_devices').insert({user_id:id,label,platform:body.platform,secret_hash:await hash(secret),calendar_mode:'artists'}).select('id,label,platform,calendar_mode').single());
+  let profile_url=null;if(['mac','iphone','ipad'].includes(body.platform)){try{profile_url=await createSetup(device,secret)}catch{/* manual configuration remains available */}}
+  return reply(req,{device,server:BASE,username:device.id,password:secret,profile_url});
+ }
+ if(body.action==='enable_artist_calendars'){
+  if(!uidOk(body.id))throw fail('Identificador inválido.');
+  const changed=checked(await service.from('technical_devices').update({calendar_mode:'artists'}).eq('id',body.id).eq('user_id',id).is('revoked_at',null).select('id'));
+  if(!changed.length)throw fail('Dispositivo não encontrado.',404);
+  return reply(req,{ok:true})
  }
  if(body.action==='revoke'){if(!uidOk(body.id))throw fail('Identificador inválido.');const changed=checked(await service.from('technical_devices').update({revoked_at:new Date().toISOString()}).eq('id',body.id).eq('user_id',id).is('revoked_at',null).select('id'));if(!changed.length)throw fail('Dispositivo não encontrado.',404);return reply(req,{ok:true})}
  if(body.action==='events')return reply(req,{events:checked(await service.from('technical_device_events').select(eventCols).eq('user_id',id).order('starts_at').limit(1000))});
@@ -44,3 +86,4 @@ Deno.serve(async req=>{
  throw fail('Ação desconhecida.');
  }catch(e){return reply(req,{error:e.status?e.message:'Não foi possível concluir. Confirma os dados e tenta novamente.'},e.status||400)}
 });
+

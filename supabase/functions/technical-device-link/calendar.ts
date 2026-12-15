@@ -9,10 +9,13 @@ export function newSecret(){return Array.from(crypto.getRandomValues(new Uint8Ar
 export const escapeIcs=(s)=>String(s??'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/;/g,'\\;').replace(/,/g,'\\,');
 export const stamp=(s)=>new Date(s).toISOString().replace(/[-:]|\.\d{3}/g,'');
 function foldLine(line){let result='',n=0;for(const c of line){let size=new TextEncoder().encode(c).length;if(n+size>75){result+='\r\n ';n=1}result+=c;n+=size}return result}
-export function eventIcs({uid,title,start,end,location='',updated_at,status='CONFIRMED',url}) {
+export function eventIcs({uid,title,start,end,location='',updated_at,status='CONFIRMED',url,all_day=false}) {
  const startDate=new Date(start);const endDate=new Date(end);
  if(!Number.isFinite(+startDate)||!Number.isFinite(+endDate)||endDate<=startDate)throw Error('Horário inválido');
- return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Team Duck//Technical Calendar//PT','CALSCALE:GREGORIAN','BEGIN:VEVENT','UID:'+escapeIcs(uid),'DTSTAMP:'+stamp(updated_at||new Date()),'LAST-MODIFIED:'+stamp(updated_at||new Date()),'DTSTART:'+stamp(start),'DTEND:'+stamp(end),'SUMMARY:'+escapeIcs(title),'LOCATION:'+escapeIcs(location),'STATUS:'+status,...(url?['URL:'+url]:[]),'END:VEVENT','END:VCALENDAR',''].map(foldLine).join('\r\n');
+ const lisbonDate=d=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Lisbon',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(d)).map(p=>[p.type,p.value]));return parts.year+parts.month+parts.day};
+ const isMidnight=d=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Lisbon',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(d))==='00:00:00';
+ const dateOnly=all_day&&isMidnight(start)&&isMidnight(end)&&lisbonDate(start)!==lisbonDate(end);
+ return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Team Duck//Technical Calendar//PT','CALSCALE:GREGORIAN','BEGIN:VEVENT','UID:'+escapeIcs(uid),'DTSTAMP:'+stamp(updated_at||new Date()),'LAST-MODIFIED:'+stamp(updated_at||new Date()),dateOnly?'DTSTART;VALUE=DATE:'+lisbonDate(start):'DTSTART:'+stamp(start),dateOnly?'DTEND;VALUE=DATE:'+lisbonDate(end):'DTEND:'+stamp(end),'SUMMARY:'+escapeIcs(title),'LOCATION:'+escapeIcs(location),'STATUS:'+status,...(url?['URL:'+url]:[]),'END:VEVENT','END:VCALENDAR',''].map(foldLine).join('\r\n');
 }
 function dateInZone(time,zone){
  const desired=Date.UTC(time.year,time.month-1,time.day,time.hour||0,time.minute||0,time.second||0);
@@ -40,4 +43,6 @@ export function parseIcs(raw){
  if(!uid||uid.length>255||!Number.isFinite(+s)||!Number.isFinite(+e)||s>=e)throw Error('Evento inválido');
  return {uid,title,starts_at:s.toISOString(),ends_at:e.toISOString(),location,ical:raw}
 }
+export function isAllDay(raw){return /(?:^|\r?\n)DTSTART(?:;[^:\r\n]*)?:\d{8}(?:\r?\n|$)/i.test(raw)}
 export const JSON_HEADERS={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'};
+
