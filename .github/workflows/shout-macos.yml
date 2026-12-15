@@ -71,9 +71,11 @@ jobs:
           app.tick()
           for size in ("1040x640", "1220x763", "1440x900"):
               root.geometry(size)
+              root.after(100, root.quit)
+              root.mainloop()
               root.update()
               print(size, [(w.winfo_width(),w.winfo_height()) for w in (app.chat,app.alert_panel,app.keywords,app.vocab,app.channel_canvas)])
-              for widget in (app.vocab,app.keywords,app.chat,app.alert_panel,app.start_button,app.refresh_button,app.update_button,app.channel_selectors[0]):
+              for widget in (app.vocab,app.keywords,app.chat,app.alert_panel,app.start_button,app.refresh_button,app.update_button,app.channel_selectors[0],*app.strip.winfo_children()):
                   assert widget.winfo_ismapped() and widget.winfo_width()>35, str(widget)
           app.acknowledge_alert()
           app.open_matrix()

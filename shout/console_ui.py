@@ -70,7 +70,7 @@ class Console:
         self.status = tk.StringVar()
         self.checking = self.manual_check = self.install_on_exit = False
         root.configure(bg=BG)
-        root.minsize(1040, 640)
+        root.minsize(1000, 630)
         root.geometry(f'{min(1340,max(1040,root.winfo_screenwidth()-60))}x{min(850,max(640,root.winfo_screenheight()-105))}')
         self.brand_logo = tk.PhotoImage(data=logo).subsample(3, 3)
         root.iconphoto(True, self.brand_logo)
@@ -90,7 +90,7 @@ class Console:
         nav.pack(side='right', padx=10)
         for t, cmd in [('Vista geral', self.overview), ('Matriz', self.open_matrix),
                        ('GPI / Sinais', self.open_gpi), ('Remote · Tablet', lambda: self.remote.show(root))]:
-            action(nav, t, cmd, 'Accent.TButton' if t=='Vista geral' else 'TButton').pack(side='left',padx=3)
+            action(nav, t, cmd, 'Accent.TButton' if t=='Vista geral' else 'TButton',width=-1).pack(side='left',padx=3)
         caption=label(top,'',14,WHITE,anchor='w',width=1)
         caption.pack(side='left',fill='x',expand=True)
         caption.bind('<Configure>',lambda e:caption.configure(text='—    Intercom · Transcrição em direto' if e.width>=242 else 'Intercom' if e.width>=76 else ''))
@@ -104,15 +104,18 @@ class Console:
         self.model_selector.set('Precisão · Medium')
         self.model_selector.pack(padx=6,pady=(1,4))
         self.net=label(tile(strip,'REDE'),'OSC  ·  RRCS',12,MUTED,True)
-        self.net.pack(anchor='w',padx=11,pady=(3,5))
-        self.refresh_button=action(strip,'Atualizar entradas',self.refresh)
+        self.net.pack(anchor='w',padx=9,pady=(3,5))
+        self.strip=strip
         for b in (action(strip,'Guardar preset',self.save_preset),action(strip,'Carregar preset',self.load_preset),
-                  action(strip,'Guardar patch',self.save_patch),action(strip,'Abrir patch',self.load_patch),self.refresh_button):
-            b.pack(side='right',padx=(4,0))
+                  action(strip,'Guardar patch',self.save_patch),action(strip,'Abrir patch',self.load_patch)):
+            b.configure(style='Small.TButton', width=-1)
+            b.pack(side='right',padx=(5,0),ipady=3)
         footer=frame(root,BG)
         footer.pack(side='bottom',fill='x',padx=15,pady=7)
         self.update_button=action(footer,'↻ Atualizar',lambda:self.check_update(True),'Small.TButton')
         self.update_button.pack(side='left')
+        self.refresh_button=action(footer,'Atualizar entradas',self.refresh,'Small.TButton')
+        self.refresh_button.pack(side='left',padx=(6,0))
         label(footer,'Developed by Rosas',11,MUTED,True).pack(side='right',padx=(8,0))
         label(footer,textvariable=self.status,fg=MUTED,size=12,anchor='w',width=1).pack(side='left',fill='x',expand=True,padx=10)
         main=frame(root,BG)
@@ -235,7 +238,7 @@ class Console:
                     edit.delete('insert linestart','insert lineend +1c')
                 edit.focus_set()
             action(heading,'Retirar',remove,'Small.TButton').pack(side='right')
-            edit.bind('<Command-z>',lambda e:edit.event_generate('<<Undo>>'))
+
             row=frame(right)
             row.pack(fill='x',pady=(5,0))
             value=ttk.Entry(row,width=6,font=face(13))
