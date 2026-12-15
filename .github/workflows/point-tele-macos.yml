@@ -36,7 +36,7 @@ jobs:
           sudo installer -pkg "$pkg" -target /
           binary='/Applications/TeamDuck Point Tele.app/Contents/MacOS/TeamDuck Point Tele'
           test -x "$binary"
-          lipo -verify_arch x86_64 arm64 "$binary"
+          lipo "$binary" -verify_arch x86_64 arm64
           shasum -a 256 "$pkg"
       - name: Smoke-test app launch
         run: |
