@@ -1,5 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.49.4";
-import {esc,hash,uidOk,resourceOk,eventIcs,parseIcs} from './calendar.ts';
+import {BASE,esc,hash,uidOk,resourceOk,eventIcs,parseIcs} from './calendar.ts';
 const service=createClient(Deno.env.get('SUPABASE_URL'),Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false,autoRefreshToken:false}});
 const DAV='1, 2, calendar-access';
 const headers={'Cache-Control':'no-store','DAV':DAV,'X-Content-Type-Options':'nosniff'};
@@ -62,7 +62,7 @@ Deno.serve(async req=>{
  if(req.method==='OPTIONS')return response(null,204,{'Allow':'OPTIONS, GET, HEAD, PROPFIND, REPORT, PUT, DELETE'});
  const uid=await identify(req);if(!uid)return unauthorized();
  let parts;try{parts=parsePath(req)}catch{return response('Bad path',400)}
- const root='/caldav/',principal=root+'u/'+uid+'/principal/',home=root+'u/'+uid+'/',kind=parts[2],resource=parts[3];
+ const root=new URL(BASE).pathname,principal=root+'u/'+uid+'/principal/',home=root+'u/'+uid+'/',kind=parts[2],resource=parts[3];
  if(parts.length&&!(parts[0]==='u'&&parts[1]===uid)&&!(parts.length===0))return response('Not found',404);
  if(parts.length>4||parts.length===1)return response('Not found',404);
  const href=parts.length===0?root:kind==='principal'?principal:parts.length===2?home:home+kind+'/'+(resource?encodeURIComponent(resource):'');
@@ -86,7 +86,7 @@ Deno.serve(async req=>{
   const items=await getList(kind);let result='';
   if(/calendar-multiget/i.test(body)){
    const hrefs=[...body.matchAll(/<(?:[\w-]+:)?href[^>]*>([^<]+)<\/(?:[\w-]+:)?href>/gi)].map(m=>decodeXml(m[1].trim())).slice(0,1500);
-   for(const requested of hrefs){let r;try{let u=new URL(requested,'https://technical.teamduck.pt');if(u.origin!=='https://technical.teamduck.pt'||!u.pathname.startsWith(home+kind+'/'))continue;r=decodeURIComponent(u.pathname.slice((home+kind+'/').length))}catch{continue}if(!resourceOk(r))continue;const it=items.find(x=>x.resource_name===r);result+=it?prop(home+kind+'/'+encodeURIComponent(r),itemProps(it,true)):absent(home+kind+'/'+encodeURIComponent(r))}
+   for(const requested of hrefs){let r;try{let u=new URL(requested,BASE);if(u.origin!==new URL(BASE).origin||!u.pathname.startsWith(home+kind+'/'))continue;r=decodeURIComponent(u.pathname.slice((home+kind+'/').length))}catch{continue}if(!resourceOk(r))continue;const it=items.find(x=>x.resource_name===r);result+=it?prop(home+kind+'/'+encodeURIComponent(r),itemProps(it,true)):absent(home+kind+'/'+encodeURIComponent(r))}
   }else if(/calendar-query/i.test(body)){const r=range(body);for(const x of items.filter(x=>matchesRange(x,r)))result+=prop(home+kind+'/'+encodeURIComponent(x.resource_name),itemProps(x,true))}
   else return response('Unsupported report',403);
   return xml(result);

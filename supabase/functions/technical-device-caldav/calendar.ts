@@ -1,5 +1,5 @@
 import ICAL from "npm:ical.js@2.2.1";
-export const BASE="https://technical.teamduck.pt/caldav/";
+export const BASE="https://fnuchugrbwvmmtfbpboa.supabase.co/functions/v1/technical-device-caldav/";
 export const esc=(s)=>String(s??'').replace(/[<>&"']/g,x=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;","'":"&apos;"}[x]));
 export const html=esc;
 export const uidOk=(s)=>typeof s==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
