@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "test": "node technical-private-workspace.test.mjs && node technical-private-workspace-api.test.mjs && node technical-private-workspace-ui.test.mjs && node technical-private-workspace-ownership.test.mjs"
+    "test": "node technical-private-workspace.test.mjs && node technical-private-workspace-api.test.mjs && node technical-private-workspace-ui.test.mjs && node technical-private-workspace-ownership.test.mjs",
+    "test:calendar": "node --test calendar-reliability.test.mjs calendar-health-ui.test.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.3.15",

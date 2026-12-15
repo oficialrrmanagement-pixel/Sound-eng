@@ -73,12 +73,22 @@ function prepareAutoImport(){
  const match=suggestedArtist(items,selected.name);if(match)sel.value=match.id;
  q('tdCloudImportBox').hidden=false;updateImportSelection();
 }
+const staleCalendar=l=>l.enabled&&(l.last_synced_at?Date.parse(l.last_synced_at)<Date.now()-15*60000:l.next_sync_at&&Date.parse(l.next_sync_at)<Date.now()-15*60000);
+function showCalendarHealth(links,unavailable=false){
+ const b=q('tdDeviceNav');if(!b)return;
+ const active=(links||[]).filter(l=>l.enabled),bad=active.filter(l=>l.last_error||staleCalendar(l));
+ const alert=unavailable||bad.length>0;
+ b.textContent=unavailable?'Agenda · verificar ligação':bad.length?'Agenda · '+bad.length+' a verificar':active.length?'Agenda · '+active.length+' ligada'+(active.length===1?'':'s'):'Ligar agenda';
+ b.title=unavailable?'Não foi possível verificar a sincronização. Abre as agendas para consultar o estado.':bad.length?'Uma ou mais agendas precisam de atenção. Últimos dados conservados.':'Ligar os calendários do teu dispositivo à Team Duck';
+ b.style.outline=alert?'2px solid #e6a23c':'';
+ b.setAttribute('aria-label',b.textContent+'. '+b.title);
+}
 let autoLinksRequest=0;
 async function loadAutoLinks(){if(!dialog?.open||q('tdCloudProvider').value!=='google')return;const request=++autoLinksRequest;try{
- const data=await cloudCall({action:'links',provider:'google'});if(request!==autoLinksRequest||!dialog.open||q('tdCloudProvider').value!=='google')return;const host=q('tdCloudLinkList');host.replaceChildren();
+ const data=await cloudCall({action:'links',provider:'google'});if(request!==autoLinksRequest||!dialog.open||q('tdCloudProvider').value!=='google')return;showCalendarHealth(data.links);const host=q('tdCloudLinkList');host.replaceChildren();
  if(!data.links?.length)host.append(node('p','Ainda não tens agendas associadas automaticamente.','td-device-muted'));
  for(const l of data.links||[]){const row=node('div',null,'td-device-row'),info=node('div');let artist='Artista';try{artist=artists.find(a=>a.id===l.artist_id)?.name||artist}catch{}
- const state=!l.enabled?'Pausada':l.syncing?'A sincronizar…':l.last_error?'Ativa · '+l.last_error:l.next_sync_at&&Date.parse(l.next_sync_at)<=Date.now()?'Ativa · atualização em fila':!l.last_synced_at?'À espera da primeira sincronização':'Ativa · última sincronização: '+fmt(l.last_synced_at);
+ const state=!l.enabled?'Pausada':l.syncing?'A sincronizar…':l.last_error?'Precisa de atenção · '+l.last_error:staleCalendar(l)?'Atrasada · '+(l.last_synced_at?'última sincronização: '+fmt(l.last_synced_at):'primeira sincronização em atraso'):l.next_sync_at&&Date.parse(l.next_sync_at)<=Date.now()?'Ativa · atualização em fila':!l.last_synced_at?'À espera da primeira sincronização':'Ativa · última sincronização: '+fmt(l.last_synced_at);
  info.append(node('strong',l.calendar_name+' → '+artist),node('small',state));
  if(l.linked_count!=null)info.append(node('small',l.linked_count+' datas na aplicação · '+(l.future_count??0)+' futuras'));
  info.append(node('small',l.imported_count+' novas automáticas · '+l.updated_count+' atualizadas · '+l.review_count+' a rever (acumulado)'));
@@ -122,19 +132,24 @@ function removeLegacyCalendar(){q('googleCalendarBtn')?.remove();const d=q('goog
 function boot(){
  const nav=q('nav');if(!nav)return;
  removeLegacyCalendar();
- if(!q('tdDeviceNav')){const b=button('Ligar agenda',()=>open(),'');b.id='tdDeviceNav';b.title='Ligar os calendários do teu dispositivo à Team Duck';nav.append(b);q('logout')?.addEventListener('click',()=>{if(dialog?.open)dialog.close()});}
+ if(!q('tdDeviceNav')){const b=button('Ligar agenda',()=>open(),'');b.id='tdDeviceNav';b.title='Ligar os calendários do teu dispositivo à Team Duck';nav.append(b);q('logout')?.addEventListener('click',()=>{if(dialog?.open)dialog.close();showCalendarHealth([])});}
  // Cached versions formerly exposed Calendar ✓. Never open that old
  // Google dialog or run its background sync from a compatibility call.
- let autoSnapshot='',autoUser='',autoRefreshing=false;
- async function checkIncomingDates(){try{if(document.hidden||typeof me==='undefined'||!me?.id||document.querySelector('dialog[open]')||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||autoRefreshing)return;
- if(autoUser!==me.id){autoUser=me.id;autoSnapshot='';}
- autoRefreshing=true;const r=await cloudCall({action:'links',provider:'google'});if(me?.id!==autoUser)return;
- const snapshot=JSON.stringify((r.links||[]).map(l=>[l.id,l.linked_count,l.imported_count,l.updated_count,l.review_count]));
- if((autoSnapshot!==snapshot&&(autoSnapshot||r.links?.length))&&typeof loadAll==='function'&&!document.querySelector('dialog[open]'))await loadAll();autoSnapshot=snapshot;
- }catch{}finally{autoRefreshing=false;}}
+ let autoSnapshot='',autoUser='',autoRefreshing=false,lastLinks=[];
+ async function checkIncomingDates(){
+ if(document.hidden||typeof me==='undefined'||!me?.id||document.querySelector('dialog[open]')||autoRefreshing)return;
+ const user=me.id;if(autoUser!==user){autoUser=user;autoSnapshot='';lastLinks=[];showCalendarHealth([]);}
+ autoRefreshing=true;try{
+ const r=await cloudCall({action:'links',provider:'google'});if(me?.id!==user)return;
+ lastLinks=r.links||[];showCalendarHealth(lastLinks);
+ const snapshot=JSON.stringify(lastLinks.map(l=>[l.id,l.linked_count,l.imported_count,l.updated_count,l.review_count]));
+ if((autoSnapshot!==snapshot&&(autoSnapshot||lastLinks.length))&&typeof loadAll==='function'&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,textarea,select,[contenteditable=true]')){await loadAll();autoSnapshot=snapshot;}
+ else if(typeof loadAll!=='function'||autoSnapshot===snapshot||!lastLinks.length)autoSnapshot=snapshot;
+ }catch{if(me?.id===user&&lastLinks.some(l=>l.enabled))showCalendarHealth(lastLinks,true);}finally{autoRefreshing=false;}
+ }
  setInterval(()=>{if(dialog?.open&&q('tdCloudProvider').value==='google')loadAutoLinks();},10000);
  setInterval(()=>{if(!dialog?.open)checkIncomingDates();},60000);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkIncomingDates();});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkIncomingDates();});window.addEventListener('focus',checkIncomingDates);setTimeout(checkIncomingDates,3000);
  window.TeamDuckGoogleConnect={connect:()=>open(),status:async()=>false};
  window.TeamDuckGoogleCalendarSync={open:()=>open(),syncNow:async()=>false};
  new MutationObserver(removeLegacyCalendar).observe(nav,{childList:true});

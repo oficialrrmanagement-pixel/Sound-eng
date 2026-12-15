@@ -1,7 +1,28 @@
 import {fail} from './icloud.mjs';
 import {seal,open,sha,isToken} from './oauth/crypto.mjs';
 const base='https://www.googleapis.com/calendar/v3/';
-export async function googleAccountToken(service,userId,accountId){if(typeof accountId!=='string'||!/^([a-f0-9-]{36})$/i.test(accountId))throw fail('Conta inválida.');const r=await service.from('technical_cloud_accounts').select('id,user_id,account_key,credentials_ciphertext').eq('id',accountId).eq('provider','google').eq('user_id',userId).maybeSingle();if(r.error||!r.data)throw fail('Conta Google não encontrada.',404);const row=r.data,key=Deno.env.get('TECHNICAL_CLOUD_KEY')||Deno.env.get('GOOGLE_CLIENT_SECRET');let token;try{token=await open(key,userId,row.account_key,row.credentials_ciphertext)}catch{throw fail('A autorização tem de ser renovada.',409)};if(!token.expires_at||token.expires_at<Date.now()+120000){const refresh=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:Deno.env.get('GOOGLE_CLIENT_ID'),client_secret:Deno.env.get('GOOGLE_CLIENT_SECRET'),grant_type:'refresh_token',refresh_token:token.refresh_token}),redirect:'error',signal:AbortSignal.timeout(12000)});const t=await refresh.json().catch(()=>({}));if(!refresh.ok||!t.access_token)throw fail('A autorização Google expirou. Liga novamente esta conta.',409);token={...token,access_token:t.access_token,refresh_token:t.refresh_token||token.refresh_token,expires_at:Date.now()+Math.max(60,Number(t.expires_in||3600)-60)*1000};const box=await seal(key,userId,row.account_key,token);const saved=await service.from('technical_cloud_accounts').update({credentials_ciphertext:box,updated_at:new Date().toISOString()}).eq('id',row.id).eq('user_id',userId).eq('credentials_ciphertext',row.credentials_ciphertext);if(saved.error)throw fail('Não foi possível guardar a renovação.',503);}return token.access_token;}
+export async function googleAccountToken(service,userId,accountId,{force=false,request=fetch}={}){
+ if(typeof accountId!=='string'||!/^([a-f0-9-]{36})$/i.test(accountId))throw fail('Conta inválida.');
+ const r=await service.from('technical_cloud_accounts').select('id,user_id,account_key,credentials_ciphertext').eq('id',accountId).eq('provider','google').eq('user_id',userId).maybeSingle();
+ if(r.error)throw Object.assign(fail('Não foi possível consultar a autorização Google. Tentaremos novamente.',503),{retryMinutes:5});
+ if(!r.data)throw fail('Conta Google não encontrada.',404);
+ const row=r.data,key=Deno.env.get('TECHNICAL_CLOUD_KEY')||Deno.env.get('GOOGLE_CLIENT_SECRET');let token;
+ try{token=await open(key,userId,row.account_key,row.credentials_ciphertext)}catch{throw fail('A autorização tem de ser renovada.',409)}
+ if(force||!token.expires_at||token.expires_at<Date.now()+120000){
+  let refresh;try{refresh=await request('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:Deno.env.get('GOOGLE_CLIENT_ID'),client_secret:Deno.env.get('GOOGLE_CLIENT_SECRET'),grant_type:'refresh_token',refresh_token:token.refresh_token}),redirect:'error',signal:AbortSignal.timeout(12000)});}catch{throw Object.assign(fail('Google temporariamente indisponível. Tentaremos novamente.',503),{retryMinutes:5});}
+  const t=await refresh.json().catch(()=>({}));
+  if(!refresh.ok||!t.access_token){
+   if(t.error==='invalid_grant'||t.error==='interaction_required')throw Object.assign(fail('A autorização Google expirou ou foi revogada. Liga novamente esta conta.',409),{retryMinutes:60});
+   if(t.error==='invalid_client'||t.error==='unauthorized_client')throw Object.assign(fail('A ligação Google necessita de revisão no servidor.',503),{retryMinutes:60});
+   throw Object.assign(fail('Google temporariamente indisponível. Tentaremos novamente.',503),{retryMinutes:Math.max(5,Math.min(60,Math.ceil((Number(refresh.headers.get('Retry-After'))||0)/60)))});
+  }
+  token={...token,access_token:t.access_token,refresh_token:t.refresh_token||token.refresh_token,expires_at:Date.now()+Math.max(60,Number(t.expires_in||3600)-60)*1000};
+  const box=await seal(key,userId,row.account_key,token);
+  const saved=await service.from('technical_cloud_accounts').update({credentials_ciphertext:box,updated_at:new Date().toISOString()}).eq('id',row.id).eq('user_id',userId).eq('credentials_ciphertext',row.credentials_ciphertext);
+  if(saved.error)throw Object.assign(fail('Não foi possível guardar a renovação. Tentaremos novamente.',503),{retryMinutes:5});
+ }
+ return token.access_token;
+}
 export async function googlePreview(service,userId,req,body){
  let c,error; if(body.accountId){c={access_token:await googleAccountToken(service,userId,body.accountId)};}else {const legacy=await service.from('calendar_connections').select('access_token,token_expires_at').eq('user_id',userId).eq('provider','google').maybeSingle(); c=legacy.data;error=legacy.error;
  if(error||!c?.access_token)throw fail('Ainda não tens uma conta Google autorizada. A ligação independente de novas contas está em preparação.',409);
