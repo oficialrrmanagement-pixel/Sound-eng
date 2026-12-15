@@ -11,7 +11,7 @@ async function api(action,body={}){const r=await sb.functions.invoke('technical-
 function message(text,error=false){q('tdPrivateMessage').textContent=text;q('tdPrivateMessage').style.color=error?'#a42222':'#126234'}
 async function run(fn){if(busy)return;busy=true;try{message('A carregar…');await fn()}catch(e){message(e.message||'Não foi possível concluir.',true)}finally{busy=false}}
 function currentWorks(){try{return (concerts||[]).filter(c=>!c.closed&&c.status!=='cancelled'&&c.booking_status!=='cancelled'&&new Date(c.starts_at)>new Date()&&String(c.owner_id||c.principal_technician_id||c.created_by)===String(me?.id))}catch{return []}}
-function ownWorks(){return currentWorks().map(c=>({id:c.id,label:fmt(c.starts_at)+' · '+(c.artists?.name||'Trabalho')+' · '+(c.work_position||'FOH')}))}
+function ownWorks(){return currentWorks().map(c=>({id:c.id,label:fmt(c.starts_at)+' · '+(c.artists?.name||'Trabalho')+(c.concert_type?' · '+c.concert_type:'')+' · '+(c.work_position||'FOH')}))}
 function listRow(title,small){const row=el('div',null,'td-private-row'),data=el('div');data.append(el('strong',title),el('small',small));row.append(data);return row}
 function build(){
  if(modal)return;
