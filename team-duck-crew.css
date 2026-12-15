@@ -1,0 +1,67 @@
+/* Team Duck's backstage crew, purely decorative and never interactive. */
+#tdCrewLayer {
+  --td-crew-height: clamp(94px, 12vh, 144px);
+  position: fixed;
+  z-index: 21;
+  inset: auto 0 max(6px, env(safe-area-inset-bottom)) 0;
+  height: var(--td-crew-height);
+  overflow: hidden;
+  pointer-events: none !important;
+  user-select: none;
+  isolation: isolate;
+}
+#tdCrewLayer[hidden] {display:none!important}
+#tdCrewLayer *, #tdCrewLayer img {pointer-events:none!important;user-select:none}
+#tdCrewLayer .td-crew-actor {
+  display:block;
+  position:absolute;
+  bottom:0;
+  height:100%;
+  width:auto;
+  max-width:none;
+  object-fit:contain;
+  filter:drop-shadow(0 3px 4px rgba(0,0,0,.4));
+  transform-origin:bottom center;
+  will-change:transform,opacity;
+}
+#tdCrewLayer.td-crew-cross .td-crew-actor {
+  left:0;
+  animation:td-crew-cross var(--td-crew-duration,8200ms) linear both;
+}
+#tdCrewLayer.td-crew-right .td-crew-actor {
+  right:8px;
+  animation:td-crew-right var(--td-crew-duration,7300ms) ease-in-out both;
+}
+#tdCrewLayer.td-crew-left .td-crew-actor {
+  left:8px;
+  animation:td-crew-left var(--td-crew-duration,7100ms) ease-in-out both;
+}
+@keyframes td-crew-cross {
+  0% {transform:translateX(-110%);opacity:0}
+  5% {opacity:1}
+  95% {opacity:1}
+  100% {transform:translateX(calc(100vw + 10px));opacity:0}
+}
+@keyframes td-crew-right {
+  0% {transform:translateX(112%);opacity:0}
+  16%,86% {transform:translateX(0);opacity:1}
+  100% {transform:translateX(112%);opacity:0}
+}
+@keyframes td-crew-left {
+  0% {transform:translateX(-112%);opacity:0}
+  16%,86% {transform:translateX(0);opacity:1}
+  100% {transform:translateX(-112%);opacity:0}
+}
+.td-crew-preference {display:flex;justify-content:flex-end;padding:6px 12px 10px}
+#app .td-crew-toggle {
+  background:rgba(12,30,20,.75);border:1px solid rgba(255,255,255,.35);color:#e6f4e9;
+  padding:6px 11px;font-size:12px;min-height:32px;line-height:1.2;border-radius:20px;margin:0;
+}
+#app .td-crew-toggle[aria-pressed="false"] {opacity:.76}
+#app .td-crew-toggle:focus-visible {outline:2px solid #fff;outline-offset:3px}
+@media (max-width:600px) {
+  #tdCrewLayer {--td-crew-height:clamp(64px,9vh,88px)}
+}
+@media (prefers-reduced-motion:reduce) {
+  #tdCrewLayer {display:none!important}
+}
