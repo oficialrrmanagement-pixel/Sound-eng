@@ -26,27 +26,105 @@ $('inviteRole').onchange=setInviteDefaults;setInviteDefaults();
 $('newMember').onclick=()=>{$('inviteDialog').showModal();setInviteDefaults()};$('newArtist').onclick=()=>$('artistDialog').showModal();$('newConcert').onclick=()=>$('concertDialog').showModal();
 $('inviteForm').onsubmit=async e=>{e.preventDefault();const permissions={};document.querySelectorAll('[data-perm]').forEach(c=>permissions[c.dataset.perm]=c.checked);const r=await sb.functions.invoke('create-team-invite',{body:{email:$('inviteMemberEmail').value.trim(),role:$('inviteRole').value,permissions}});if(r.error||!r.data?.ok)return toast(r.data?.error||r.error?.message||'Erro ao criar convite');const link=`${location.origin}${location.pathname}?invite=${encodeURIComponent(r.data.invitation.token)}`;$('inviteDialog').close();$('inviteLink').value=link;$('inviteLinkDialog').showModal();e.target.reset();setInviteDefaults();await loadAll()};
 $('copyInvite').onclick=async()=>{await navigator.clipboard.writeText($('inviteLink').value);toast('Link copiado')};$('shareInvite').onclick=async()=>{const url=$('inviteLink').value;if(navigator.share)await navigator.share({title:'Convite Team Duck',text:'Cria as tuas credenciais Team Duck neste link:',url});else{await navigator.clipboard.writeText(url);toast('Link copiado')}};
-function openMember(id){const p=team.find(x=>x.id===id);if(!p)return;$('memberId').value=p.id;$('memberName').value=p.full_name||'';$('memberPhone').value=p.phone||'';$('memberNif').value=p.nif||'';$('memberIdNumber').value=p.identification_number||'';$('memberRole').value=p.role;$('memberActive').checked=!!p.active;document.querySelectorAll('[data-member-perm]').forEach(c=>c.checked=!!p.permissions?.[c.dataset.memberPerm]);$('memberDialog').showModal()}
-$('memberForm').onsubmit=async e=>{e.preventDefault();const permissions={};document.querySelectorAll('[data-member-perm]').forEach(c=>permissions[c.dataset.memberPerm]=c.checked);const r=await sb.functions.invoke('update-team-member',{body:{id:$('memberId').value,full_name:$('memberName').value.trim(),phone:$('memberPhone').value.trim(),nif:$('memberNif').value.trim(),identification_number:$('memberIdNumber').value.trim(),role:$('memberRole').value,active:$('memberActive').checked,permissions}});if(r.error||!r.data?.ok)return toast(r.data?.error||r.error?.message||'Erro ao guardar');$('memberDialog').close();toast('Membro atualizado');await loadAll()};
+// A technician edits only their own profile. The server confirms persistence.
+let memberOpening=0,memberSaving=false,privateNifLoaded=false,previousNif='';
+const memberStatus=(message,error=false)=>{const n=$('memberSaveStatus');n.textContent=message;n.classList.toggle('error',error);n.setAttribute('role',error?'alert':'status')};
+const fieldValue=v=>String(v??'').trim();
+async function edgeError(r,fallback){let message=r?.data?.error;try{message=message||(await r?.error?.context?.json())?.error}catch{}return typeof message==='string'&&message.trim()?message.slice(0,250):fallback}
+async function ownPrivateNif(){const r=await sb.rpc('my_private_profile');if(r.error||!Array.isArray(r.data))throw Error('Não foi possível consultar o teu NIF.');return fieldValue(r.data[0]?.nif)}
+async function openMember(id){
+ const p=team.find(x=>x.id===id);if(!p||id!==me?.id||memberSaving)return;
+ const nonce=++memberOpening;privateNifLoaded=false;previousNif='';
+ $('memberId').value=p.id;$('memberName').value=p.full_name||'';$('memberPhone').value=p.phone||'';$('memberNif').value='';$('memberNif').disabled=true;$('memberIdNumber').value=p.identification_number||'';
+ $('memberNotice').textContent='';memberStatus('A carregar os teus dados…');$('memberSave').disabled=true;
+ $('memberDialog').showModal();
+ try{
+  const nif=await ownPrivateNif();
+  if(nonce!==memberOpening||!$('memberDialog').open)return;
+  previousNif=nif;privateNifLoaded=true;$('memberNif').value=nif;$('memberNif').disabled=false;memberStatus('');
+ }catch{
+  if(nonce!==memberOpening||!$('memberDialog').open)return;
+  memberStatus('Não foi possível carregar o NIF. Podes guardar os restantes dados sem alterar o NIF.',true);
+ }finally{if(nonce===memberOpening&&$('memberDialog').open)$('memberSave').disabled=false}
+}
+$('memberDialog').addEventListener('cancel',e=>{if(memberSaving)e.preventDefault()});
+$('memberDialog').addEventListener('close',()=>{memberOpening++;privateNifLoaded=false;previousNif='';$('memberNif').value='';memberStatus('')});
+$('memberForm').onsubmit=async e=>{
+ e.preventDefault();const f=$('memberForm'),button=$('memberSave'),id=$('memberId').value;
+ if(memberSaving||button.disabled||!$('memberDialog').open)return;
+ if(!me?.active||id!==me.id){memberStatus('Só podes guardar a tua própria ficha.',true);return}
+ const body={id,full_name:fieldValue($('memberName').value),phone:fieldValue($('memberPhone').value),identification_number:fieldValue($('memberIdNumber').value)};
+ if(!body.full_name){memberStatus('Indica o nome completo.',true);$('memberName').focus();return}
+ if(privateNifLoaded){
+  const nif=fieldValue($('memberNif').value);
+  if(previousNif&&!nif){memberStatus('Mantém o NIF guardado ou indica um novo NIF. A remoção não está disponível nesta ficha.',true);return}
+  if(nif&&nif!==previousNif)body.nif=nif;
+ }
+ memberSaving=true;button.disabled=true;button.textContent='A guardar…';f.setAttribute('aria-busy','true');memberStatus('A guardar e confirmar os dados…');
+ const locked=[...f.querySelectorAll('input,button')].map(x=>[x,x.disabled]);locked.forEach(([x])=>x.disabled=true);
+ let saved=false;
+ try{
+  const r=await sb.functions.invoke('update-team-member',{body});
+  if(r.error||!r.data?.ok)throw Error(await edgeError(r,'Não foi possível guardar a ficha. Verifica a ligação e tenta novamente.'));
+  const p=r.data.profile;
+  if(!p||p.id!==id||['full_name','phone','identification_number'].some(k=>fieldValue(p[k])!==body[k]))throw Error('A resposta do servidor não confirmou todos os dados. Tenta novamente.');
+  if(body.nif){
+   let persisted;try{persisted=await ownPrivateNif()}catch{throw Error('Os dados gerais foram guardados, mas não foi possível confirmar o NIF. Tenta novamente.')}
+   if(persisted!==body.nif)throw Error('Os dados gerais foram guardados, mas o NIF não foi confirmado. Tenta novamente.');
+  }
+  // Update only the current technician's local record; never retain NIF in the public profile.
+  const safeProfile={...p,nif:null};me={...me,...safeProfile};team=team.map(t=>t.id===id?{...t,...safeProfile}:t);
+  saved=true;
+ }catch(err){memberStatus(err?.message||'Não foi possível guardar. Os campos preenchidos foram mantidos.',true)}
+ finally{locked.forEach(([x,disabled])=>x.disabled=disabled);button.disabled=false;button.textContent='Guardar';f.removeAttribute('aria-busy');memberSaving=false}
+ if(!saved)return;
+ $('memberDialog').close();$('memberNotice').textContent='Dados guardados e confirmados.';toast('Dados guardados e confirmados.');
+ try{render();await loadAll()}catch{} // A refresh failure cannot invalidate a successful save.
+};
 $('artistForm').onsubmit=async e=>{e.preventDefault();if(!can('artists_manage'))return toast('Sem permissão.');const {data:{user}}=await sb.auth.getUser();const r=await sb.from('artists').insert({name:$('artistName').value.trim(),base_fee:$('artistFee').value||null,contact_phone:$('artistPhone').value||null,contact_email:$('artistEmail').value||null,notes:$('artistNotes').value||null,created_by:user.id,principal_technician_id:user.id});if(r.error)return toast(r.error.message);$('artistDialog').close();e.target.reset();toast('Artista guardado');await loadAll()};
 $('concertForm').onsubmit=async e=>{e.preventDefault();if(!can('concerts_manage'))return toast('Sem permissão.');const {data:{user}}=await sb.auth.getUser();const r=await sb.from('concerts').insert({artist_id:$('concertArtist').value,concert_type:$('concertType').value.trim()||null,starts_at:new Date($('concertStart').value).toISOString(),ends_at:$('concertEnd').value?new Date($('concertEnd').value).toISOString():null,venue:$('concertVenue').value||null,city:$('concertCity').value||null,work_position:$('concertPosition').value,fee_override:$('concertFee').value||null,amount_received:$('concertReceived').value||0,notes:$('concertNotes').value||null,status:$('concertBooking').value==='cancelled'?'cancelled':'confirmed',booking_status:$('concertBooking').value,created_by:user.id,owner_id:user.id,principal_technician_id:user.id,technician_id:user.id});if(r.error)return toast(r.error.message);$('concertDialog').close();e.target.reset();toast('Trabalho guardado');await loadAll()};
-function showRegister(){if(appVisible)return;$('login').classList.add('hidden');$('inviteScreen').classList.add('hidden');$('app').classList.add('hidden');$('registerScreen').classList.remove('hidden');$('registerError').textContent='';$('registerName').focus()}
+function showRegister(){if(appVisible)return;$('login').classList.add('hidden');$('inviteScreen').classList.add('hidden');$('app').classList.add('hidden');$('registerScreen').classList.remove('hidden');$('registerError').textContent='';$('loginNotice').textContent='';$('registerName').focus()}
 $('openRegister').onclick=showRegister;
 $('registerBack').onclick=()=>{history.replaceState({},'',location.pathname);showLogin()};
+function registrationComplete(form,email,message){
+ // Keep the approval state explicit: saved is not the same as active.
+ form.reset();history.replaceState({},'',location.pathname);showLogin();$('email').value=email||'';$('password').value='';$('loginError').textContent='';$('loginNotice').textContent=message;
+}
 $('registerForm').onsubmit=async e=>{
- e.preventDefault();const err=$('registerError'),button=$('registerSubmit');if(button.disabled)return;err.textContent='';
+ e.preventDefault();const form=$('registerForm'),err=$('registerError'),button=$('registerSubmit');if(button.disabled)return;err.textContent='';
  const full_name=$('registerName').value.trim(),email=$('registerEmail').value.trim(),phone=$('registerPhone').value.trim(),password=$('registerPassword').value;
  if(!full_name||password.length<8){err.textContent='Indica o nome e uma password com pelo menos oito caracteres.';return}
  if(password!==$('registerPassword2').value){err.textContent='As passwords não coincidem.';return}
- button.disabled=true;button.textContent='A enviar…';
+ button.disabled=true;$('registerBack').disabled=true;button.textContent='A guardar…';form.setAttribute('aria-busy','true');
  try{
   const result=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+'/',data:{full_name,phone,technical_registration:true}}});
   if(result.error){const code=result.error.code||'';err.textContent=code==='over_email_send_rate_limit'||code==='over_request_rate_limit'?'Limite temporário de pedidos. Tenta novamente mais tarde.':code==='weak_password'?'Escolhe uma password mais forte.':'Não foi possível efetuar o registo. Verifica os dados e tenta novamente.';return}
-  if(result.data?.session)await sb.auth.signOut({scope:'local'});
-  e.target.reset();history.replaceState({},'',location.pathname);showLogin();$('email').value=email;$('loginError').textContent='';$('loginNotice').textContent='Pedido submetido. Confirma o e-mail na tua caixa de entrada e aguarda a aprovação da administração.';
- }catch(_){err.textContent='Não foi possível comunicar com o servidor.'}finally{button.disabled=false;button.textContent='Pedir registo'}
+  const user=result.data?.user||result.data?.session?.user;
+  if(!user?.id){err.textContent='O servidor não confirmou o pedido. Os dados continuam no formulário.';return}
+  // Supabase may return an obfuscated user for an already registered address.
+  const duplicate=Array.isArray(user.identities)&&user.identities.length===0;
+  if(result.data?.session)try{await sb.auth.signOut({scope:'local'})}catch{}
+  registrationComplete(form,email,duplicate?'Pedido recebido. Verifica a tua caixa de entrada. Se já tens conta, entra ou recupera a password.':'Dados guardados. Registo recebido com sucesso. Confirma o e-mail na tua caixa de entrada e aguarda a aprovação da administração.');
+ }catch(_){err.textContent='Não foi possível comunicar com o servidor. Os dados continuam no formulário.'}
+ finally{button.disabled=false;$('registerBack').disabled=false;button.textContent='Guardar e pedir registo';form.removeAttribute('aria-busy')}
 };
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('loginError').textContent='';const b=e.submitter||$('loginForm').querySelector('button');b.disabled=true;b.textContent='A entrar…';try{const r=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(r.error||!r.data.session){$('loginError').textContent=r.error?.code==='email_not_confirmed'?'Confirma primeiro o endereço de e-mail e aguarda aprovação.':'E-mail ou password incorretos.';return}await showApp()}finally{b.disabled=false;b.textContent='Entrar'}};
 $('logout').onclick=async()=>{await sb.auth.signOut({scope:'local'});localStorage.removeItem('team-duck-v5-auth');showLogin()};document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.page').forEach(p=>p.classList.toggle('hidden',p.id!==b.dataset.page))});document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
-async function inviteBoot(token){$('registerScreen').classList.add('hidden');$('login').classList.add('hidden');$('app').classList.add('hidden');$('inviteScreen').classList.remove('hidden');$('inviteAcceptForm').onsubmit=async e=>{e.preventDefault();$('inviteError').textContent='';if($('invitePassword').value!==$('invitePassword2').value){$('inviteError').textContent='As passwords não coincidem.';return}const r=await sb.functions.invoke('accept-team-invite',{body:{token,full_name:$('inviteFullName').value.trim(),phone:$('invitePhone').value.trim(),nif:$('inviteNif').value.trim(),identification_number:$('inviteIdNumber').value.trim(),password:$('invitePassword').value}});if(r.error||!r.data?.ok){$('inviteError').textContent=r.data?.error||r.error?.message||'Não foi possível aceitar o convite.';return}toast('Conta criada. Aguarda a aprovação da administração.');history.replaceState({},'',location.pathname);showLogin();$('email').value=r.data.email||''}};
+async function inviteBoot(token){
+ $('registerScreen').classList.add('hidden');$('login').classList.add('hidden');$('app').classList.add('hidden');$('inviteScreen').classList.remove('hidden');
+ $('inviteAcceptForm').onsubmit=async e=>{
+  e.preventDefault();const form=$('inviteAcceptForm'),err=$('inviteError'),button=$('inviteSubmit');if(button.disabled)return;err.textContent='';
+  const full_name=$('inviteFullName').value.trim(),password=$('invitePassword').value;
+  if(!full_name||password.length<8){err.textContent='Indica o nome e uma password com pelo menos oito caracteres.';return}
+  if(password!==$('invitePassword2').value){err.textContent='As passwords não coincidem.';return}
+  button.disabled=true;button.textContent='A guardar…';form.setAttribute('aria-busy','true');
+  try{
+   const r=await sb.functions.invoke('accept-team-invite',{body:{token,full_name,phone:$('invitePhone').value.trim(),nif:$('inviteNif').value.trim(),identification_number:$('inviteIdNumber').value.trim(),password}});
+   if(r.error||!r.data?.ok){err.textContent=await edgeError(r,'Não foi possível aceitar o convite. Os dados continuam no formulário.');return}
+   registrationComplete(form,r.data.email||'','Dados guardados. Registo recebido com sucesso. Aguarda a aprovação da administração.');
+  }catch{err.textContent='Não foi possível comunicar com o servidor. Os dados continuam no formulário.'}
+  finally{button.disabled=false;button.textContent='Guardar dados';form.removeAttribute('aria-busy')}
+ };
+}
 (async function boot(){const token=new URLSearchParams(location.search).get('invite');if(token){await inviteBoot(token);return}const {data,error}=await sb.auth.getSession();if(error){localStorage.removeItem('team-duck-v5-auth');showLogin();return}if(data.session)await showApp();else if(new URLSearchParams(location.search).get('registo')==='1')showRegister();else showLogin();sb.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT')showLogin()})})();
+
