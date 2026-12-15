@@ -1,0 +1,75 @@
+name: Point Tele 0.4.0 signed macOS base
+on:
+  push:
+    branches: [point-tele/signed-0.4.0]
+    paths: [.github/workflows/point-tele-signed.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    environment: point-tele-signing
+    timeout-minutes: 30
+    steps:
+      - name: Check signing setup
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if ! printenv "$name" | grep -q .; then
+              echo "::error::Missing environment secret: $name"
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Restore source and install locked dependencies
+        run: |
+          mkdir -p point-tele-build
+          cat point-tele-source/part-* | base64 -D > "$RUNNER_TEMP/point-tele.zip"
+          unzip -q "$RUNNER_TEMP/point-tele.zip" -d point-tele-build
+          cp point-tele-remote/* point-tele-build/
+          cp point-tele-sessions/* point-tele-build/
+          cp point-tele-updater/* point-tele-build/
+          cd point-tele-build
+          npm ci
+      - name: Build signed universal app and update ZIP
+        working-directory: point-tele-build
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: npx --no-install electron-builder --mac dmg zip --universal --publish never --config.forceCodeSigning=true
+      - name: Verify signature, notarization and update metadata
+        working-directory: point-tele-build
+        env:
+          EXPECTED_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          app='dist/mac-universal/TeamDuck Point Tele.app'
+          codesign --verify --deep --strict --all-architectures "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$EXPECTED_TEAM"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -q '^Authority=Developer ID Application:'
+          xcrun stapler validate "$app"
+          test -s "$app/Contents/Resources/app-update.yml"
+          grep -F 'https://teamduck.pt/downloads/point-tele/stable/' "$app/Contents/Resources/app-update.yml"
+          test -s dist/latest-mac.yml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeamDuck-Point-Tele-signed-macOS-0.4.0
+          path: |
+            point-tele-build/dist/*.dmg
+            point-tele-build/dist/*.zip
+            point-tele-build/dist/*.blockmap
+            point-tele-build/dist/latest-mac.yml
+          if-no-files-found: error
