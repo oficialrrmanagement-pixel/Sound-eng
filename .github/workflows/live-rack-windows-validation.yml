@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 8
     steps:
-      - name: Test upgrade from Windows 0.4.1
+      - name: Test upgrade from Windows 0.4.3
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -36,18 +36,18 @@ jobs:
             }
             throw 'Live Rack window not detected'
           }
-          $base = Download-Rack '0.4.1' 'a821efc869eb2fd6cdb811cfc25727ce79674586494c85f4f06bde8e34509001'
-          $next = Download-Rack '0.4.3' '22b0336e562f085f64423c29cbf6e258e1386e3dfa5fb1689d26c57855814e67'
+          $base = Download-Rack '0.4.3' '22b0336e562f085f64423c29cbf6e258e1386e3dfa5fb1689d26c57855814e67'
+          $next = Download-Rack '0.4.5' '8763e4a98d17d9ae959f3cf4de60a251d1c1785b84c55c0f38cef95527cbe55f'
           Run-Package $base '/S'
           $app = Join-Path $env:LOCALAPPDATA 'Programs\Team Duck Live Rack\Team Duck Live Rack.exe'
           $before = Start-Process $app -PassThru
-          Check-Window $before '0.4.1'
+          Check-Window $before '0.4.3'
           $before.CloseMainWindow() | Out-Null
           if (!$before.WaitForExit(10000)) { $before.Kill(); throw 'Clean exit failed' }
           Run-Package $next '/UPDATE /S'
           $after = Get-Process -Name 'Team Duck Live Rack' -ErrorAction Stop
-          Check-Window $after '0.4.3'
-          if ((Get-Item $app).VersionInfo.ProductVersion -ne '0.4.3') { throw 'Wrong product version' }
+          Check-Window $after '0.4.5'
+          if ((Get-Item $app).VersionInfo.ProductVersion -ne '0.4.5') { throw 'Wrong product version' }
           $test = Start-Process $app -ArgumentList '--td-test-repatch' -PassThru
           if (!$test.WaitForExit(15000)) { $test.Kill(); throw 'Repatch test timed out' }
           if ($test.ExitCode -ne 0) { throw "Repatch test failed: $($test.ExitCode)" }
@@ -59,4 +59,4 @@ jobs:
           if ($scanner.ExitCode -ne 0 -or ([xml](Get-Content $scan -Raw)).DocumentElement.Name -ne 'Candidates') { throw 'Scanner output invalid' }
           $after.CloseMainWindow() | Out-Null
           if (!$after.WaitForExit(10000)) { $after.Kill(); throw 'Clean exit failed after update' }
-          Write-Host 'Windows 0.4.3 upgrade, re-open, VST3 discovery and same-device repatch passed.'
+          Write-Host 'Windows 0.4.5 upgrade, re-open, VST3 discovery and same-device repatch passed.'
