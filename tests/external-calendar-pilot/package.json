@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "scripts": {
+    "test": "node --test schema.test.mjs provider-test/*.test.mjs ui.test.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.3.15",
+    "@xmldom/xmldom": "0.9.12",
+    "ical.js": "2.2.1",
+    "jsdom": "27.0.1"
+  }
+}
