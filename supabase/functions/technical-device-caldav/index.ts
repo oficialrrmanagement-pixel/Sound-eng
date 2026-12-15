@@ -26,15 +26,12 @@ async function identify(req){
 async function work(uid){
  // Never export cachets, financials, contacts, notes or other technicians' work.
  const fields='id,starts_at,ends_at,venue,city,status,booking_status,closed,updated_at,work_position,artists(name)';
- const direct=checked(await service.from('concerts').select(fields).or('principal_technician_id.eq.'+uid+',substitute_technician_id.eq.'+uid+',technician_id.eq.'+uid).order('starts_at').limit(limits.work));
- const assignments=checked(await service.from('concert_assignments').select('concert_id,position,technician_response').eq('technician_id',uid).limit(1000));
- const extra=assignments.map(a=>a.concert_id).filter(uidOk);const map=new Map(direct.map(c=>[c.id,c]));
- for(let i=0;i<extra.length;i+=100){const part=checked(await service.from('concerts').select(fields).in('id',extra.slice(i,i+100)));for(const c of part)map.set(c.id,c)}
+ const direct=checked(await service.from('concerts').select(fields).or('owner_id.eq.'+uid+',and(owner_id.is.null,principal_technician_id.eq.'+uid+')').order('starts_at').limit(limits.work));
  const out=[];
- for(const c of map.values()){
+ for(const c of direct){
   const start=new Date(c.starts_at),end=new Date(c.ends_at||(+start+3600000));if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<=start)continue;
   const artist=(Array.isArray(c.artists)?c.artists[0]?.name:c.artists?.name)||'Trabalho';
-  const position=assignments.filter(a=>a.concert_id===c.id).map(a=>a.position).join(' + ')||c.work_position||'';
+  const position=c.work_position||'';
   const cancelled=c.status==='cancelled'||c.booking_status==='cancelled';
   const ical=eventIcs({uid:c.id+'@technical.teamduck.pt',title:artist+(position?' · '+position:''),start,end,location:[c.venue,c.city].filter(Boolean).join(' · '),updated_at:c.updated_at||c.starts_at,status:cancelled?'CANCELLED':c.booking_status==='reserved'||c.status==='tentative'?'TENTATIVE':'CONFIRMED',url:'https://technical.teamduck.pt'});
   out.push({resource_name:c.id+'.ics',starts_at:start.toISOString(),ends_at:end.toISOString(),ical,etag:await hash(ical)});

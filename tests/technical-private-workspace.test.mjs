@@ -1,0 +1,83 @@
+import {PGlite} from '@electric-sql/pglite';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const db=new PGlite();
+const A='00000000-0000-0000-0000-000000000001',B='00000000-0000-0000-0000-000000000002',C='00000000-0000-0000-0000-000000000003',AD='00000000-0000-0000-0000-000000000004',D='00000000-0000-0000-0000-000000000005',ART='00000000-0000-0000-0000-000000000010',OTHER='00000000-0000-0000-0000-000000000011';
+const ids=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const J=ids(20),J2=ids(21),J3=ids(22),J4=ids(23),J5=ids(24),J6=ids(25),J7=ids(26);
+const rider=ids(50),audio=ids(51),image=ids(52),plot=ids(53),misc=ids(54),invoice=ids(55),mislabel=ids(56),unrelated=ids(57),newRider=ids(58);
+let count=0;const ok=(s)=>{count++;console.log('PASS '+count+': '+s)};
+await db.exec(`
+create role anon; create role authenticated; create role service_role bypassrls;
+create table profiles(id uuid primary key, full_name text, active boolean, role text);
+create table artists(id uuid primary key default gen_random_uuid(),name text not null, created_by uuid,principal_technician_id uuid,secondary_technician_id uuid,created_at timestamptz default now(),base_fee numeric,billing_email text,photo_path text);
+create table artist_files(id uuid primary key,artist_id uuid references artists,file_name text,category text,mime_type text,size_bytes bigint,storage_path text,chunks jsonb);
+create table concerts(id uuid primary key default gen_random_uuid(), artist_id uuid not null references artists, starts_at timestamptz not null, ends_at timestamptz,venue text,city text,status text default 'confirmed' check(status in ('confirmed','tentative','cancelled')),booking_status text default 'reserved' check(booking_status in ('confirmed','reserved','cancelled')),closed boolean default false,work_position text not null default 'FOH' check(work_position in ('FOH','ROH')),owner_id uuid,principal_technician_id uuid not null,created_by uuid,technician_id uuid,substitute_technician_id uuid,technician_response text check(technician_response in ('pending','accepted','declined')),fee_override numeric);
+create table concert_assignments(concert_id uuid,technician_id uuid,technician_response text);
+create table technical_device_events(user_id uuid,starts_at timestamptz,ends_at timestamptz);
+create table google_calendar_events(user_id uuid,starts_at timestamptz,ends_at timestamptz,transparency text);
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+insert into profiles values ('${A}','R1',true,'partner'),('${B}','R2',true,'partner'),('${C}','R3',true,'partner'),('${AD}','Administrator',true,'admin'),('${D}','Inactive',false,'partner');
+insert into artists(id,name,created_by,principal_technician_id,base_fee,billing_email,photo_path) values ('${ART}','Test artist','${A}','${A}',1300,'private@example.invalid','test-artist/photo.png'),('${OTHER}','Other artist','${C}','${C}',900,'other@example.invalid',null);
+-- Real production ownership trigger semantics: the created copy must belong to
+-- the copy artist's owner, not to the original artist's owner.
+create function enforce_concert_artist_owner() returns trigger language plpgsql as $$
+declare v_primary uuid;v_secondary uuid;
+begin select coalesce(a.principal_technician_id,a.created_by),a.secondary_technician_id into v_primary,v_secondary from artists a where a.id=new.artist_id;
+if v_primary is not null then
+ if new.principal_technician_id is null or (new.principal_technician_id<>v_primary and (v_secondary is null or new.principal_technician_id<>v_secondary)) then new.principal_technician_id:=v_primary;end if;
+ new.owner_id:=new.principal_technician_id;
+end if;return new;end;$$;
+create trigger enforce_owner before insert or update on concerts for each row execute function enforce_concert_artist_owner();
+insert into concerts(id,artist_id,starts_at,ends_at,venue,city,owner_id,principal_technician_id,created_by,technician_id,fee_override) values 
+${[J,J2,J3,J4,J5,J6,J7].map((j,i)=>"('"+j+"','"+ART+"',now()+interval '"+(10+i*2)+" days',now()+interval '"+(10+i*2)+" days 5 hours','Test venue','Test city','"+A+"','"+A+"','"+A+"','"+A+"',2500)").join(',')};
+insert into artist_files(id,artist_id,file_name,category,mime_type,size_bytes,storage_path,chunks) values
+${[[rider,ART,'Technical rider.pdf','rider'],[audio,ART,'Set.wav','audio'],[image,ART,'Foto.jpg','image'],[plot,ART,'Stage plot.pdf','other'],[misc,ART,'Notas privadas.pdf','other'],[invoice,ART,'Fatura.pdf','other'],[mislabel,ART,'Invoice.pdf','rider'],[unrelated,OTHER,'Unrelated.pdf','rider']].map(([id,a,name,cat])=>"('"+id+"','"+a+"','"+name+"','"+cat+"','application/octet-stream',100,'"+a+"/"+id+"','[]'::jsonb)").join(',')};
+`);
+await db.exec(readFileSync(new URL('../database/technical-private-workspaces-foundation.sql',import.meta.url),'utf8'));
+await db.exec(`insert into technical_substitute_settings(user_id,available_for_substitutions,positions) values ('${B}',true,array['FOH']),('${C}',true,array['FOH']),('${D}',true,array['FOH']); insert into technical_device_events values ('${C}',now()+interval '10 days',now()+interval '10 days 1 hour');`);
+await db.exec('set role authenticated');
+for(const t of ['technical_substitution_requests','technical_presence','technical_substitute_settings'])await assert.rejects(db.query('select * from '+t));
+await assert.rejects(db.query('select * from technical_workspace_candidates($1,$2)',[A,J]));await assert.rejects(db.query('select * from technical_workspace_shared_artist($1,$2)',[B,J]));ok('direct authenticated access to sensitive tables and RPCs blocked');
+await db.exec('reset role; set role service_role');
+const candidate=await db.query('select * from technical_workspace_candidates($1,$2)',[A,J]);
+assert.deepEqual(candidate.rows.map(x=>[x.user_id,x.available]),[[B,true],[C,false]]);
+assert.deepEqual(Object.keys(candidate.rows[0]),['user_id','display_name','positions','available']);
+await assert.rejects(db.query('select * from technical_workspace_candidates($1,$2)',[AD,J]));
+await assert.rejects(db.query('select * from technical_workspace_candidates($1,$2)',[D,J]));ok('owner-only availability; inactive user omitted; no calendar details or finance');
+const proposalFiles=await db.query('select * from technical_workspace_proposal_files($1,$2)',[A,J]);
+assert.deepEqual(new Set(proposalFiles.rows.map(x=>x.id)),new Set([rider,audio,image,plot,misc]));
+assert.equal(proposalFiles.rows.find(x=>x.id===plot).auto_share,false);
+assert.equal((await db.query('select * from technical_workspace_proposal_files($1,$2)',[AD,J])).rows.length,0);ok('proposal files only owner; financial and unrelated files excluded, generic materials opt-in');
+const request=async(j,person=B,fee='350.50',extras=[plot])=>(await db.query('select technical_workspace_request($1,$2,$3,$4,$5::uuid[]) as id',[A,j,person,fee,'{'+extras.join(',')+'}'])).rows[0].id;
+const respond=async(person,rid,act)=>(await db.query('select technical_workspace_respond($1,$2,$3) as id',[person,rid,act])).rows[0].id;
+const files=async(person,rid)=>(await db.query('select * from technical_workspace_shared_files($1,$2)',[person,rid])).rows;
+const grant=async(person,rid)=>(await db.query('select * from technical_workspace_shared_artist($1,$2)',[person,rid])).rows;
+for(const fee of ['-1','1000001','NaN','1.999'])await assert.rejects(request(J,B,fee,[]));
+await assert.rejects(request(J,C,'350.50',[]));await assert.rejects(request(J,D,'350.50',[]));
+await assert.rejects(request(J,B,'350.50',[invoice]));await assert.rejects(request(J,B,'350.50',[unrelated]));ok('invalid fee, unavailable/inactive candidates, finance and unrelated-file requests blocked');
+const rid=await request(J);
+const pending=await db.query('select offered_fee,currency,status from technical_substitution_requests where id=$1',[rid]);assert.equal(String(pending.rows[0].offered_fee),'350.50');assert.equal(pending.rows[0].currency,'EUR');assert.equal(pending.rows[0].status,'pending');
+assert.equal((await files(B,rid)).length,0);assert.equal((await grant(B,rid)).length,0);await assert.rejects(respond(AD,rid,'accept'));await assert.rejects(respond(A,rid,'accept'));ok('pending proposal contains only offered fee; no artist access before acceptance; unrelated/owner cannot accept');
+await assert.rejects(request(J));ok('duplicate pending request denied');
+const copyId=await respond(B,rid,'accept');
+const copy=(await db.query('select owner_id, principal_technician_id,fee_override,artist_id from concerts where id=$1',[copyId])).rows[0];
+assert.equal(copy.owner_id,B);assert.equal(copy.principal_technician_id,B);assert.equal(String(copy.fee_override),'350.50');assert.notEqual(copy.artist_id,ART);
+const privateArtist=(await db.query('select base_fee,billing_email,principal_technician_id from artists where id=$1',[copy.artist_id])).rows[0];assert.equal(privateArtist.base_fee,null);assert.equal(privateArtist.billing_email,null);assert.equal(privateArtist.principal_technician_id,B);
+const original=(await db.query('select fee_override,owner_id from concerts where id=$1',[J])).rows[0];assert.equal(String(original.fee_override),'2500');assert.equal(original.owner_id,A);ok('acceptance copies only offered cachet to own work; original fee and billing data unchanged');
+const shared=await files(B,rid);assert.deepEqual(new Set(shared.map(x=>x.id)),new Set([rider,audio,image,plot]));
+assert.equal((await files(AD,rid)).length,0);assert.equal((await files(C,rid)).length,0);assert.equal((await files(A,rid)).length,0);
+const ownGrant=await grant(B,rid);assert.deepEqual(Object.keys(ownGrant[0]),['artist_id','artist_name','photo_path','extra_file_ids']);assert.equal(ownGrant[0].artist_name,'Test artist');assert.equal((await grant(AD,rid)).length,0);
+await assert.rejects(respond(B,rid,'accept'));ok('accepted recipient sees technical rider/audio/photo/explicit stage plot only; no admin or third-party access, no double acceptance');
+await db.query("insert into artist_files values ($1,$2,'Updated rider.pdf','rider','application/pdf',200,$3,'[]'::jsonb)",[newRider,ART,ART+'/new']);
+assert((await files(B,rid)).some(x=>x.id===newRider));ok('new technical materials available in active artist area');
+await respond(A,rid,'cancel');assert.equal((await files(B,rid)).length,0);assert.equal((await db.query('select status from concerts where id=$1',[copyId])).rows[0].status,'cancelled');assert.equal(String((await db.query('select fee_override from concerts where id=$1',[copyId])).rows[0].fee_override),'350.50');ok('requester cancellation revokes access and cancels copy without deleting its accounting');
+const declined=await request(J2);await respond(B,declined,'decline');assert.equal((await files(B,declined)).length,0);await assert.rejects(respond(B,declined,'accept'));ok('decline blocks later acceptance and materials');
+const changed=await request(J3);await db.query("update concerts set venue='Changed venue' where id=$1",[J3]);await assert.rejects(respond(B,changed,'accept'));assert.equal((await db.query('select status from technical_substitution_requests where id=$1',[changed])).rows[0].status,'cancelled');ok('venue changes invalidate pending offers');
+const changeAccepted=await request(J4);const changedCopy=await respond(B,changeAccepted,'accept');await db.query("update concerts set starts_at=starts_at+interval '1 hour' where id=$1",[J4]);assert.equal((await files(B,changeAccepted)).length,0);assert.equal((await db.query('select status from concerts where id=$1',[changedCopy])).rows[0].status,'cancelled');ok('changed accepted job revokes access and cancels stale recipient job');
+const withdrawn=await request(J5);const withdrawCopy=await respond(B,withdrawn,'accept');await respond(B,withdrawn,'withdraw');assert.equal((await files(B,withdrawn)).length,0);assert.equal((await db.query('select status from concerts where id=$1',[withdrawCopy])).rows[0].status,'cancelled');ok('recipient withdrawal revokes materials');
+const revoked=await request(J6);await respond(B,revoked,'accept');await db.query('update profiles set active=false where id=$1',[B]);assert.equal((await files(B,revoked)).length,0);await db.query('update profiles set active=true where id=$1',[B]);assert((await files(B,revoked)).length>0);await db.query("update technical_substitution_requests set ends_at=now()-interval '1 hour',starts_at=now()-interval '2 hours' where id=$1",[revoked]);assert.equal((await files(B,revoked)).length,0);ok('account deactivation and end of work revoke file access');
+const noLongerFree=await request(J7);await db.query("insert into technical_device_events select $1,starts_at,ends_at from concerts where id=$2",[B,J7]);await assert.rejects(respond(B,noLongerFree,'accept'));assert.equal((await files(B,noLongerFree)).length,0);ok('availability checked again at acceptance; new conflict blocks it');
+console.log('All '+count+' test groups passed.');
+await db.close();

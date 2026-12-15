@@ -14,33 +14,7 @@ async function activeUser(req){
  if(!p?.active)throw fail('Conta inativa.',403);
  return {user:data.user,profile:p}
 }
-async function emailInvite(body,user,profile){
- if(profile.role!=='admin'&&!(profile.role==='partner'&&profile.permissions?.concerts_manage===true))throw fail('Sem permissão.',403);
- if(!uidOk(body.assignment_id))throw fail('Atribuição inválida.');
- const a=checked(await service.from('concert_assignments').select('id,concert_id,technician_id,position,response_token,technician_response,email_sent_at').eq('id',body.assignment_id).maybeSingle());
- if(!a?.technician_id)throw fail('Atribuição indisponível.',404);
- const c=checked(await service.from('concerts').select('id,principal_technician_id,starts_at,venue,city,closed,status,booking_status,artists(name)').eq('id',a.concert_id).maybeSingle());
- if(!c||((profile.role!=='admin')&&c.principal_technician_id!==user.id))throw fail('Sem permissão nesta data.',403);
- if(c.closed||c.status==='cancelled'||c.booking_status==='cancelled')throw fail('Esta data está encerrada ou cancelada.');
- const tech=checked(await service.from('profiles').select('email,full_name,active').eq('id',a.technician_id).maybeSingle());
- if(!tech?.active||!tech.email||!/^\S+@\S+\.\S+$/.test(tech.email))throw fail('O técnico não tem um e-mail válido.');
- let token=a.response_token;
- if(!token){const generated=newSecret();const updated=checked(await service.from('concert_assignments').update({response_token:generated,invite_sent_at:new Date().toISOString()}).eq('id',a.id).is('response_token',null).select('response_token'));token=updated?.[0]?.response_token;if(!token){const fresh=checked(await service.from('concert_assignments').select('response_token').eq('id',a.id).single());token=fresh?.response_token}}
- if(!token)throw fail('Não foi possível criar o convite.',503);
- const link='https://technical.teamduck.pt/confirm.html?token='+encodeURIComponent(token);
- const artist=(Array.isArray(c.artists)?c.artists[0]?.name:c.artists?.name)||'Trabalho';
- const date=new Intl.DateTimeFormat('pt-PT',{dateStyle:'full',timeStyle:'short',timeZone:'Europe/Lisbon'}).format(new Date(c.starts_at));
- const subject='Team Duck Technical · '+artist+' · confirmar disponibilidade';
- const text='Olá '+(tech.full_name||'')+',\n\n'+artist+'\n'+date+'\n'+[c.venue,c.city].filter(Boolean).join(' · ')+'\nFunção: '+a.position+'\n\nConfirma nesta ligação:\n'+link+'\n\nObrigado.';
- if(body.action==='prepare_email')return {to:tech.email,subject,body:text};
- const key=env('RESEND_API_KEY'),from=env('TEAM_DUCK_FROM_EMAIL');
- if(!key||!from)throw fail('O remetente automático ainda não está configurado. Usa o e-mail do dispositivo.',503);
- if(a.email_sent_at&&Date.now()-Date.parse(a.email_sent_at)<60000)throw fail('Já foi enviado um e-mail neste último minuto.',429);
- const rr=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':'tdtechnical-'+a.id+'-'+Math.floor(Date.now()/60000)},body:JSON.stringify({from,to:[tech.email],subject,text,html:'<div style="font:16px Arial;color:#14251a">'+esc(text).replace(/\n/g,'<br>')+'<p><a href="'+esc(link)+'">Responder na Team Duck Technical</a></p></div>'})});
- if(!rr.ok)throw fail('O serviço de e-mail não aceitou o envio. Usa o e-mail do dispositivo.',502);
- checked(await service.from('concert_assignments').update({email_sent_at:new Date().toISOString()}).eq('id',a.id).eq('technician_id',a.technician_id));
- return {sent:true};
-}
+async function emailInvite(){throw fail('Usa a área Substituições para enviar propostas.',410);}
 Deno.serve(async req=>{
  if(req.method==='OPTIONS')return reply(req,{},200);
  if(req.method!=='POST')return reply(req,{error:'Método inválido'},405);

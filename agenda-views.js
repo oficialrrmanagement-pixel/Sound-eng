@@ -4,11 +4,11 @@ const MONTHS=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Ago
 const WEEK=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
 function activeAgendaButton(){return [...document.querySelectorAll('#nav button[data-page="agenda"]')].find(b=>b.classList.contains('active'))||null}
 function activeFilter(){return String(activeAgendaButton()?.dataset?.agendaFilter||'ALL').toUpperCase()}
-function safePreview(){try{return me?.role==='admin'&&['partner','substitute'].includes(sessionStorage.getItem('team-duck-role-preview'))}catch(_){return false}}
+function safePreview(){return false}
 function sameDay(a,b){return a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate()}
 function escLocal(s){return String(s??'').replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]))}
 function timeLabel(c){return new Date(c.starts_at).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})}
-function matchesSection(c){const f=activeFilter();if(f==='ALL')return true;if(f==='FOH'||f==='ROH')return String(c?.work_position||'').toUpperCase()===f;if(f==='SUB')return !!c?.substitute_technician_id;return true}
+function matchesSection(c){const f=activeFilter();if(f==='ALL')return true;if(f==='FOH'||f==='ROH')return String(c?.work_position||'').toUpperCase().split(/\s*\+\s*/).includes(f);if(f==='SUB')return !!c?.substitute_technician_id;return true}
 function allConcerts(){if(safePreview())return[];return calendarConcerts.filter(matchesSection)}
 function stateFor(c){if(c?.closed)return'closed';const end=new Date(c?.ends_at||c?.starts_at||0);return end<new Date()?'past':'future'}
 function monthConcerts(y,m){return allConcerts().filter(c=>{const d=new Date(c.starts_at);return d.getFullYear()===y&&d.getMonth()===m})}
