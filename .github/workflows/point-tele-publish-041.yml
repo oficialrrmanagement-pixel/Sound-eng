@@ -1,0 +1,24 @@
+name: Publish Point Tele 0.4.1
+on:
+  push:
+    branches: [point-tele/version-0.4.1]
+    paths: [.github/workflows/point-tele-publish-041.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49527690998
+          github-token: ${{ github.token }}
+          pattern: TeamDuck-Point-Tele-*-0.4.1
+          merge-multiple: true
+      - name: Publish Point Tele with the installed version in the header
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create point-tele-v0.4.1 --target bbaa8ab3131e63b064de145aa85e25941cc0bd6c --latest=false --title 'TeamDuck Point Tele 0.4.1' --notes 'A versão instalada aparece no topo da aplicação.' TeamDuck_Point_Tele_macOS_0.4.1_Universal.pkg TeamDuck_Point_Tele_macOS_0.4.1_Universal.dmg TeamDuck_Point_Tele_Windows_0.4.1_x64_Setup.exe TeamDuck_Point_Tele_Windows_0.4.1_x64_Setup.exe.blockmap latest.yml
