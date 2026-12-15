@@ -18,7 +18,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
-      - name: Validate upgrade to 0.4.8 on macOS
+      - name: Validate upgrade to 0.4.9 on macOS
         shell: bash
         run: |
           set -euo pipefail
@@ -27,10 +27,10 @@ jobs:
           work="$RUNNER_TEMP/live-rack-validation"
           mkdir -p "$work"
           storage=https://fnuchugrbwvmmtfbpboa.supabase.co/storage/v1/object/public
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.4.7_Universal.zip" -o "$work/base.zip"
-          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.4.8_Universal.zip" -o "$work/update.zip"
-          echo "cdc9cfdcf59e13ca00c7719a644f58f570186874e369270daefe666180605ab8  $work/base.zip" | shasum -a 256 -c
-          echo "a80e9366d139387c26ee1d5a527e8c8b224b2c2359ac5ce3e3fef5dc10660e48  $work/update.zip" | shasum -a 256 -c
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.4.8_Universal.zip" -o "$work/base.zip"
+          curl -fsSL --retry 2 "$storage/team-duck-live-rack-releases/Team_Duck_Live_Rack_0.4.9_Universal.zip" -o "$work/update.zip"
+          echo "a80e9366d139387c26ee1d5a527e8c8b224b2c2359ac5ce3e3fef5dc10660e48  $work/base.zip" | shasum -a 256 -c
+          echo "e73e90aac1b967f4c4043972be403df14bb367cb6d0b6111ab91ece987e07604  $work/update.zip" | shasum -a 256 -c
           /usr/bin/ditto -x -k "$work/base.zip" "$work/base"
           app="/Applications/Team Duck Live Rack.app"
           test ! -e "$app"
@@ -53,27 +53,27 @@ jobs:
           end = binary.index(b"\0", start)
           pathlib.Path(sys.argv[2]).write_bytes(binary[start:end])
           PY
-          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.4.8 a80e9366d139387c26ee1d5a527e8c8b224b2c2359ac5ce3e3fef5dc10660e48 0 "$report"
+          /bin/bash "$stage/installer.sh" stage "$app" "$work/update.zip" "$stage" 0.4.9 e73e90aac1b967f4c4043972be403df14bb367cb6d0b6111ab91ece987e07604 0 "$report"
           test "$(head -1 "$stage/result.txt")" = OK
-          printf '%s\n%s\n' 0.4.7 "$stage/launch.ok" > "$request"
+          printf '%s\n%s\n' 0.4.8 "$stage/launch.ok" > "$request"
           /usr/bin/open -n "$app"
           for i in {1..40}; do [[ -s "$stage/launch.ok" ]] && break; sleep 0.25; done
           if [[ ! -s "$stage/launch.ok" ]]; then pgrep -fl "Team Duck Live Rack" || true; fi
-          test "$(head -1 "$stage/launch.ok")" = 0.4.7
+          test "$(head -1 "$stage/launch.ok")" = 0.4.8
           old_pid=$(sed -n '2p' "$stage/launch.ok")
           [[ "$old_pid" =~ ^[0-9]+$ ]]
           rm "$stage/launch.ok"
           kill -TERM "$old_pid"
-          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.4.8 "" "$old_pid" "$report"
-          test "$(head -1 "$stage/launch.ok")" = 0.4.8
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.4.8
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.4.7
+          /bin/bash "$stage/installer.sh" install "$app" "" "$stage" 0.4.9 "" "$old_pid" "$report"
+          test "$(head -1 "$stage/launch.ok")" = 0.4.9
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.4.9
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$stage/Versao-anterior.app/Contents/Info.plist")" = 0.4.8
           /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
           new_pid=$(sed -n '2p' "$stage/launch.ok")
           sleep 2
           kill -0 "$new_pid"
-          echo "Installed 0.4.7, staged 0.4.8 and verified that the new app opened on macOS."
-      - name: Validate PT/EN/ES localization, native layout and same-device repatch
+          echo "Installed 0.4.8, staged 0.4.9 and verified that the new app opened on macOS."
+      - name: Validate live insertion, simulated audio, layout and localization
         shell: bash
         run: |
           /usr/bin/perl -e 'alarm shift; exec @ARGV' 60 '/Applications/Team Duck Live Rack.app/Contents/MacOS/Team Duck Live Rack' --td-test-repatch "$RUNNER_TEMP/LiveRack-Espanol.png"
@@ -92,13 +92,13 @@ jobs:
           ditto -x -k "$work/update.zip" "$work/pkgroot"
           pkgbuild --analyze --root "$work/pkgroot" "$work/components.plist"
           /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$work/components.plist"
-          pkgbuild --root "$work/pkgroot" --component-plist "$work/components.plist" --identifier pt.teamduck.liverack.pkg --version 0.4.8 --install-location /Applications Team_Duck_Live_Rack_0.4.8_Universal.pkg
+          pkgbuild --root "$work/pkgroot" --component-plist "$work/components.plist" --identifier pt.teamduck.liverack.pkg --version 0.4.9 --install-location /Applications Team_Duck_Live_Rack_0.4.9_Universal.pkg
       - uses: actions/upload-artifact@v4
         if: matrix.arch == 'arm64'
         with:
           name: LiveRack-Universal
           path: |
-            Team_Duck_Live_Rack_0.4.8_Universal.pkg
+            Team_Duck_Live_Rack_0.4.9_Universal.pkg
             ${{ runner.temp }}/LiveRack-Espanol.png
           compression-level: 0
           retention-days: 7
