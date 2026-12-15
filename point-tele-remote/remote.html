@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TeamDuck Point Tele · Remoto</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:16px;max-width:980px;background:#141c17;color:#eef2e7;font:16px system-ui}header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}h1{font-size:clamp(18px,4vw,27px);margin:0;color:#cbd7ad}h2{font-size:18px}#screen{position:relative;container-type:inline-size;aspect-ratio:16/9;background:#080a08;overflow:hidden;border:1px solid #39483a;border-radius:8px}#crop{position:absolute;inset:0 0 16%;overflow:hidden}#script{white-space:pre-wrap;overflow-wrap:anywhere;text-align:center;padding:9cqw 6cqw 0;font-weight:650;line-height:1.28;color:white}#mark{position:absolute;top:3%;right:3%;font-size:1.6cqw;color:#cbd7ad;font-weight:bold}#alert{position:absolute;inset:auto 0 0;min-height:16%;padding:1cqw 3cqw;background:#e6bc62;color:#171205;text-align:center;font-size:2.55cqw;font-weight:bold;align-content:center;overflow-wrap:anywhere}button,input,select{font:inherit;background:#263527;color:#eff4ed;border:1px solid #445347;border-radius:7px;min-height:44px;padding:8px 12px}button{cursor:pointer;touch-action:manipulation}.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.row input{flex:1;min-width:160px}#summary{color:#cbd7ad;overflow-wrap:anywhere}button:disabled{opacity:.5}
+</style></head>
+<body><header><h1>TeamDuck Point Tele</h1><span id="status" role="status">A ligar…</span></header>
+<div id="screen"><div id="crop"><div id="script"></div></div><div id="mark">TeamDuck Point Tele</div><div id="alert" hidden></div></div>
+<p id="summary"></p>
+<section id="controls" hidden><div class="row"><button data-action="prev">◀ Anterior</button><button data-action="next">Seguinte ▶</button><button data-action="play" id="play">Iniciar / Pausar</button><button data-action="reset">Voltar ao início</button><button data-action="up">Subir texto</button><button data-action="down">Descer texto</button><button data-action="ltc" id="ltc">Seguir LTC</button></div>
+<div class="row"><select id="cues" aria-label="Ponto do alinhamento"></select><button id="take">Pôr no ar</button></div>
+<form id="send" class="row"><input id="message" aria-label="Aviso de palco" maxlength="160" placeholder="Aviso de palco" required><button>Enviar aviso</button><button type="button" data-action="clear">Retirar aviso</button></form></section>
+<script src="/remote.js"></script></body></html>
