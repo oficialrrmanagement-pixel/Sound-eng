@@ -73,13 +73,17 @@ function prepareAutoImport(){
  const match=suggestedArtist(items,selected.name);if(match)sel.value=match.id;
  q('tdCloudImportBox').hidden=false;updateImportSelection();
 }
-async function loadAutoLinks(){if(!dialog?.open||q('tdCloudProvider').value!=='google')return;try{
- const data=await cloudCall({action:'links',provider:'google'});if(!dialog.open||q('tdCloudProvider').value!=='google')return;const host=q('tdCloudLinkList');host.replaceChildren();
+let autoLinksRequest=0;
+async function loadAutoLinks(){if(!dialog?.open||q('tdCloudProvider').value!=='google')return;const request=++autoLinksRequest;try{
+ const data=await cloudCall({action:'links',provider:'google'});if(request!==autoLinksRequest||!dialog.open||q('tdCloudProvider').value!=='google')return;const host=q('tdCloudLinkList');host.replaceChildren();
  if(!data.links?.length)host.append(node('p','Ainda não tens agendas associadas automaticamente.','td-device-muted'));
  for(const l of data.links||[]){const row=node('div',null,'td-device-row'),info=node('div');let artist='Artista';try{artist=artists.find(a=>a.id===l.artist_id)?.name||artist}catch{}
- info.append(node('strong',l.calendar_name+' → '+artist),node('small',!l.enabled?'Pausada':l.last_error||(!l.last_synced_at?'À espera da primeira sincronização':'Ativa · última sincronização: '+fmt(l.last_synced_at))),node('small',l.imported_count+' novas · '+l.updated_count+' atualizadas · '+l.review_count+' a rever (total acumulado)'));
+ const state=!l.enabled?'Pausada':l.syncing?'A sincronizar…':l.last_error?'Ativa · '+l.last_error:l.next_sync_at&&Date.parse(l.next_sync_at)<=Date.now()?'Ativa · atualização em fila':!l.last_synced_at?'À espera da primeira sincronização':'Ativa · última sincronização: '+fmt(l.last_synced_at);
+ info.append(node('strong',l.calendar_name+' → '+artist),node('small',state));
+ if(l.linked_count!=null)info.append(node('small',l.linked_count+' datas na aplicação · '+(l.future_count??0)+' futuras'));
+ info.append(node('small',l.imported_count+' novas automáticas · '+l.updated_count+' atualizadas · '+l.review_count+' a rever (acumulado)'));
  const actions=node('div',null,'td-device-actions');actions.append(button(l.enabled?'Pausar':'Retomar',()=>autoLinkAction(l,l.enabled?'pause':'resume')));if(l.enabled)actions.append(button('Atualizar agora',()=>autoLinkAction(l,'sync_now')));row.append(info,actions);host.append(row);}
- }catch(e){if(dialog.open)q('tdCloudLinkList').textContent=e.message;}}
+ }catch(e){if(request===autoLinksRequest&&dialog.open&&q('tdCloudProvider').value==='google')q('tdCloudLinkList').textContent=e.message;}}
 async function autoLinkAction(l,action){if(action==='pause'&&!confirm('Pausar esta agenda? As datas existentes ficam na Team Duck.'))return;try{await cloudCall({action,provider:'google',id:l.id});await loadAutoLinks();cloudText(action==='sync_now'?'Atualização pedida. As datas chegarão assim que a consulta terminar.':action==='pause'?'Sincronização pausada.':'Sincronização retomada.');}catch(e){cloudText(e.message,true);}}
 function cloudAutoNow(){if(!cloudImportState||cloudBusy)return;const state=cloudImportState,artist=q('tdCloudImportArtist').value,position=q('tdCloudImportPosition').value;if(!artist)return;
  if(!confirm('Associar este calendário a '+q('tdCloudImportArtist').selectedOptions[0].textContent+'? Importa as datas dos últimos 30 dias e futuras, incluindo as novas, mesmo com a app fechada. Datas novas entram reservadas e sem cachê. Não escreve nem apaga datas no Google; conflitos ficam para revisão.'))return;
@@ -125,10 +129,11 @@ function boot(){
  async function checkIncomingDates(){try{if(document.hidden||typeof me==='undefined'||!me?.id||document.querySelector('dialog[open]')||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||autoRefreshing)return;
  if(autoUser!==me.id){autoUser=me.id;autoSnapshot='';}
  autoRefreshing=true;const r=await cloudCall({action:'links',provider:'google'});if(me?.id!==autoUser)return;
- const snapshot=JSON.stringify((r.links||[]).map(l=>[l.id,l.imported_count,l.updated_count,l.review_count]));
+ const snapshot=JSON.stringify((r.links||[]).map(l=>[l.id,l.linked_count,l.imported_count,l.updated_count,l.review_count]));
  if((autoSnapshot!==snapshot&&(autoSnapshot||r.links?.length))&&typeof loadAll==='function'&&!document.querySelector('dialog[open]'))await loadAll();autoSnapshot=snapshot;
  }catch{}finally{autoRefreshing=false;}}
- setInterval(()=>{if(dialog?.open&&q('tdCloudProvider').value==='google')loadAutoLinks();else checkIncomingDates();},60000);
+ setInterval(()=>{if(dialog?.open&&q('tdCloudProvider').value==='google')loadAutoLinks();},10000);
+ setInterval(()=>{if(!dialog?.open)checkIncomingDates();},60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkIncomingDates();});
  window.TeamDuckGoogleConnect={connect:()=>open(),status:async()=>false};
  window.TeamDuckGoogleCalendarSync={open:()=>open(),syncNow:async()=>false};
