@@ -1,0 +1,60 @@
+name: Verify Remote and publish SHOUT 1.0.6
+on:
+  push:
+    branches: [shout-macos]
+    paths: ['.github/workflows/shout-106-remote.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  remote:
+    if: github.event.before == '8fa46b2cee83fe72de5e57425fad2706dd91bf87'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8fa46b2cee83fe72de5e57425fad2706dd91bf87
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install segno psutil cryptography playwright
+      - run: python -m playwright install --with-deps webkit
+      - run: python shout/test_remote_webkit.py
+  publish:
+    needs: remote
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8fa46b2cee83fe72de5e57425fad2706dd91bf87
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49585313750
+          github-token: ${{ github.token }}
+          pattern: Team-Duck-SHOUT-26-*
+          merge-multiple: true
+          path: release
+      - name: Check tested Apple Silicon installer
+        run: echo '0bcf675a0aa619dea77c446314a354f303ef552fb0e62da0f1f5db4a7caec1c0  release/Team-Duck-SHOUT-26-Apple-Silicon.pkg' | sha256sum -c -
+      - name: Publish both Mac installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(awk '/^VERSION = / {print $3}' shout/updater.py)
+          display=$(awk -F'"' '/^DISPLAY_VERSION = / {print $2}' shout/updater.py)
+          [[ "$display" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for chip in Intel Apple-Silicon; do
+            mv "release/Team-Duck-SHOUT-$version-$chip.pkg" "release/Team-Duck-SHOUT-$display-$chip.pkg"
+          done
+          tag="shout-v$version"
+          intel="release/Team-Duck-SHOUT-$version-Intel.dmg"
+          apple="release/Team-Duck-SHOUT-$version-Apple-Silicon.dmg"
+          test -s "$intel" && test -s "$apple"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Version $version is already published."
+          else
+            gh release create "$tag" "$intel" "$apple" release/Team-Duck-*.pkg --latest=false --target 8fa46b2cee83fe72de5e57425fad2706dd91bf87               --title "Team Duck SHOUT ${display}" --notes "Estabilidade na captação. Isolamento e recuperação do motor de voz e proteção contra amostras inválidas."
+          fi
