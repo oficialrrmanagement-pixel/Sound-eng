@@ -1,0 +1,55 @@
+name: Release SHOUT 1.0.8 Intel
+on:
+  push:
+    branches: [release/shout-v28-intel-20261220]
+    paths: ['.github/workflows/publish-shout-v28-intel.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and verify exact Intel packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in Team-Duck-SHOUT-1.0.8-Intel.pkg.part00 Team-Duck-SHOUT-1.0.8-Intel.pkg.part01 Team-Duck-SHOUT-28-Intel.dmg.part00 Team-Duck-SHOUT-28-Intel.dmg.part01 Team-Duck-SHOUT-28-Intel.dmg.part02; do
+            curl --fail --show-error --silent --location --retry 3 --max-time 180 "https://teamduck.pt/downloads/shout-stage/$name" -o "$name"
+          done
+          echo 'e9926ddc414654d7847931521bd6c10747cf8dd7cb65d6c3504a20a987014df1  Team-Duck-SHOUT-1.0.8-Intel.pkg.part00' | sha256sum -c
+          echo '6d5c1a2378da5e1eb1ce1708f7820722b803acdcb3e05263a808f9c3d5f1f813  Team-Duck-SHOUT-1.0.8-Intel.pkg.part01' | sha256sum -c
+          echo '70d3a707e66d320bf437973d01986a16e3f22fea4306d6c708c128dafbf55df2  Team-Duck-SHOUT-28-Intel.dmg.part00' | sha256sum -c
+          echo 'a5efba2a1c0c0060e0bd0f355eb254a4dc7b979991d135be3c8521cceb695512  Team-Duck-SHOUT-28-Intel.dmg.part01' | sha256sum -c
+          echo '78ff7557d6cc04d41ba20618d3ddb4b1cf09f6b5f18889e882d33fc9c7a9ebe4  Team-Duck-SHOUT-28-Intel.dmg.part02' | sha256sum -c
+          cat Team-Duck-SHOUT-1.0.8-Intel.pkg.part* > Team-Duck-SHOUT-1.0.8-Intel.pkg
+          cat Team-Duck-SHOUT-28-Intel.dmg.part* > Team-Duck-SHOUT-28-Intel.dmg
+          echo 'f448c9a498293614d89a6f8629751a0f47f33ea565f5fa186d593a83bfb16e65  Team-Duck-SHOUT-1.0.8-Intel.pkg' | sha256sum -c
+          echo 'ff53125ed23f4b8263b2688767ba15e8c67ea45e4d1ee205e7a4db723a9a05d7  Team-Duck-SHOUT-28-Intel.dmg' | sha256sum -c
+      - name: Add Intel assets without overwriting existing files
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view shout-v28 --json assets,isDraft,isPrerelease > before.json
+          python - <<'PY'
+          import json
+          r=json.load(open('before.json')); assert not r['isDraft'] and not r['isPrerelease']
+          a={x['name']:x for x in r['assets']}
+          assert a['Team-Duck-SHOUT-28-Apple-Silicon.dmg']['digest']=='sha256:226f13c376a25a0e947d09d55eb49e79cd1cbc9a9cf55d82dbf1569524ca6c91'
+          assert a['Team-Duck-SHOUT-1.0.8-Apple-Silicon.pkg']['digest']=='sha256:f9715b95f659f4fe4cad331bfe2621ab75e5236c01770c83daf1faf650773f12'
+          assert 'Team-Duck-SHOUT-28-Intel.dmg' not in a and 'Team-Duck-SHOUT-1.0.8-Intel.pkg' not in a
+          PY
+          gh release upload shout-v28 Team-Duck-SHOUT-1.0.8-Intel.pkg Team-Duck-SHOUT-28-Intel.dmg
+          gh release view shout-v28 --json assets > after.json
+          python - <<'PY'
+          import json
+          before={a['name']:a for a in json.load(open('before.json'))['assets']}
+          after={a['name']:a for a in json.load(open('after.json'))['assets']}
+          for n,a in before.items(): assert after[n]['digest']==a['digest']
+          for n,size,h in [('Team-Duck-SHOUT-1.0.8-Intel.pkg',108846669,'f448c9a498293614d89a6f8629751a0f47f33ea565f5fa186d593a83bfb16e65'),('Team-Duck-SHOUT-28-Intel.dmg',128891511,'ff53125ed23f4b8263b2688767ba15e8c67ea45e4d1ee205e7a4db723a9a05d7')]:
+              assert after[n]['size']==size and after[n]['digest']=='sha256:'+h
+          PY
+          gh release edit shout-v28 --notes $'Destaque: Talkback PTT remoto WebRTC experimental, integrado no QR HTTPS existente e desligado por defeito.\nApple Silicon e Intel (build 28).\nCompilação nativa ARM64 e x86_64 sob Rosetta e transporte sintético aprovados; microfone e telefone reais e Mac Intel físico ainda por validar. Pacotes ad hoc, não notarizados. Testar fora de espetáculo.'
