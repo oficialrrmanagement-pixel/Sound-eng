@@ -6,11 +6,11 @@ permissions:
   contents: write
 jobs:
   publish:
-    runs-on: [self-hosted, macOS, ARM64, teamduck-build]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
       group: teamduck-macos-build
-      cancel-in-progress: false
+      cancel-in-progress: true
     steps:
       - name: Download exact validated packages and append missing Intel assets
         shell: bash
@@ -26,8 +26,8 @@ jobs:
           for f in "$pkg" "$dmg"; do
             curl -fsSL --retry 2 --max-time 180 "https://teamduck.pt/downloads/shout-stage/$f" -o "$f"
           done
-          echo "b46f7641af7e0819834925232de34358da40270be0582f1a5a8b6825b6079727  $pkg" | shasum -a 256 -c -
-          echo "aecb7328cd4cd3a47348f953336c165725361a0e38eb67f125bdb7ceeae493dd  $dmg" | shasum -a 256 -c -
+          echo "b46f7641af7e0819834925232de34358da40270be0582f1a5a8b6825b6079727  $pkg" | sha256sum -c -
+          echo "aecb7328cd4cd3a47348f953336c165725361a0e38eb67f125bdb7ceeae493dd  $dmg" | sha256sum -c -
           gh release view shout-v27 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets | python3 -c 'import json,sys;d=json.load(sys.stdin);assert not d["isDraft"] and not d["isPrerelease"];names={a["name"] for a in d["assets"]};assert "Team-Duck-SHOUT-1.0.7-Apple-Silicon.pkg" in names and "Team-Duck-SHOUT-27-Apple-Silicon.dmg" in names;assert "Team-Duck-SHOUT-1.0.7-Intel.pkg" not in names and "Team-Duck-SHOUT-27-Intel.dmg" not in names'
           gh release upload shout-v27 "$dmg" "$pkg" --repo "$GITHUB_REPOSITORY"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/shout-v27" | python3 -c 'import json,sys;d=json.load(sys.stdin);a={x["name"]:x for x in d["assets"]}; assert a["Team-Duck-SHOUT-1.0.7-Intel.pkg"]["digest"]=="sha256:b46f7641af7e0819834925232de34358da40270be0582f1a5a8b6825b6079727";assert a["Team-Duck-SHOUT-27-Intel.dmg"]["digest"]=="sha256:aecb7328cd4cd3a47348f953336c165725361a0e38eb67f125bdb7ceeae493dd";print("PASS existing v27 ARM unchanged, Intel PKG and DMG digests match")'
