@@ -1,0 +1,48 @@
+name: Release SHOUT 1.0.8 Apple Silicon
+on:
+  push:
+    branches: [release/shout-v28-20261220]
+    paths: ['.github/workflows/publish-shout-v28.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and verify official installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in Team-Duck-SHOUT-1.0.8-Apple-Silicon.pkg Team-Duck-SHOUT-28-Apple-Silicon.dmg; do
+            curl --fail --show-error --silent --location --retry 3 --max-time 180 "https://teamduck.pt/downloads/shout-stage/$name" -o "$name"
+          done
+          echo 'f9715b95f659f4fe4cad331bfe2621ab75e5236c01770c83daf1faf650773f12  Team-Duck-SHOUT-1.0.8-Apple-Silicon.pkg' | sha256sum -c
+          echo '226f13c376a25a0e947d09d55eb49e79cd1cbc9a9cf55d82dbf1569524ca6c91  Team-Duck-SHOUT-28-Apple-Silicon.dmg' | sha256sum -c
+      - name: Publish only after validating uploaded assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view shout-v28 --json isDraft >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.'
+            exit 1
+          fi
+          gh release create shout-v28 --draft --target main --title 'Team Duck SHOUT 1.0.8' --notes $'Destaque: Talkback PTT remoto WebRTC experimental, integrado no QR HTTPS existente e desligado por defeito.\nApple Silicon (build 28). Intel mantém 1.0.7.\nCompilação e testes de transporte sintético aprovados; microfone e telefone reais ainda por validar. Pacote ad hoc, não notarizado. Testar fora de espetáculo.'
+          gh release upload shout-v28 Team-Duck-SHOUT-1.0.8-Apple-Silicon.pkg Team-Duck-SHOUT-28-Apple-Silicon.dmg
+          gh release view shout-v28 --json assets --jq '.assets | map({name,size,digest})' > assets.json
+          python - <<'PY'
+          import json
+          assets={a['name']:a for a in json.load(open('assets.json'))}
+          expected={
+            'Team-Duck-SHOUT-1.0.8-Apple-Silicon.pkg':(85968087,'f9715b95f659f4fe4cad331bfe2621ab75e5236c01770c83daf1faf650773f12'),
+            'Team-Duck-SHOUT-28-Apple-Silicon.dmg':(100338709,'226f13c376a25a0e947d09d55eb49e79cd1cbc9a9cf55d82dbf1569524ca6c91')
+          }
+          for name,(size,sha) in expected.items():
+            a=assets[name]
+            assert a['size']==size and a['digest']=='sha256:'+sha, name
+          PY
+          gh release edit shout-v28 --draft=false --prerelease=false --latest=false
+          gh release view shout-v28 --json tagName,name,isDraft,isPrerelease,assets --jq '{tagName,name,isDraft,isPrerelease,assets:[.assets[]|{name,size,digest}]}'
