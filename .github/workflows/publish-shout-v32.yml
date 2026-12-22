@@ -1,0 +1,51 @@
+name: Team Duck SHOUT 1.0.12 macOS verified release
+on:
+  push:
+    branches: [release/shout-v32-all]
+permissions:
+  id-token: write
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and verify the two notarized disk images
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=td-shout-1012" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$auth"
+          endpoint="https://fnuchugrbwvmmtfbpboa.supabase.co/functions/v1/td-shout-1012-transfer"
+          for spec in arm:Apple-Silicon:94730701 intel:Intel:124680660; do
+            IFS=: read -r arch cpu size <<< "$spec"
+            name="Team-Duck-SHOUT-32-$cpu.dmg"
+            : > "$name"
+            for ((i=0;i*8388608<size;i++)); do
+              part=$(printf '%s-%02d' "$arch" "$i")
+              curl -fsS --retry 3 -H "x-td-oidc: $auth" "$endpoint/$part" -o part
+              cat part >> "$name"
+            done
+            test "$(stat -c%s "$name")" -eq "$size"
+          done
+          echo "1409d641551c4381b8b8591a8ef79c0f7816cf6fd21265a4bbffd0b3f4f81988  Team-Duck-SHOUT-32-Apple-Silicon.dmg" | sha256sum -c
+          echo "14f5252d6e8e445dee11bea2daab4b7ed1ec894bd635ab4dfcd76f4271ea9799  Team-Duck-SHOUT-32-Intel.dmg" | sha256sum -c
+      - name: Publish only after validating uploaded assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name' > tags
+          python3 -c 'import re; assert all(int(x)<32 for x in re.findall(r"^shout-v([0-9]+)$",open("tags").read(),re.M))'
+          gh release create shout-v32 --draft --target main --title 'Team Duck SHOUT 1.0.12' --notes $'Destaque: Arranque em modo seguro após interrupção, com sessão temporária separada.\nDestaque: Diagnóstico opcional com ⌘⇧D.\nDestaque: Remote com PTT para ditado no chat.\n\nEscolhe a imagem DMG para Apple Silicon ou Intel. Fecha o SHOUT antes de instalar e arrasta a aplicação para Aplicações.'
+          gh release upload shout-v32 Team-Duck-SHOUT-32-Apple-Silicon.dmg Team-Duck-SHOUT-32-Intel.dmg
+          gh release view shout-v32 --json assets --jq '.assets | map({name,size,digest})' > assets.json
+          python3 - <<'PY'
+          import json
+          assets={a['name']:(a['size'],a['digest']) for a in json.load(open('assets.json'))}
+          assert assets=={'Team-Duck-SHOUT-32-Apple-Silicon.dmg':(94730701,'sha256:1409d641551c4381b8b8591a8ef79c0f7816cf6fd21265a4bbffd0b3f4f81988'),'Team-Duck-SHOUT-32-Intel.dmg':(124680660,'sha256:14f5252d6e8e445dee11bea2daab4b7ed1ec894bd635ab4dfcd76f4271ea9799')}
+          PY
+          gh release edit shout-v32 --draft=false --prerelease=false --latest=false
+          gh release view shout-v32 --json name,isDraft,isPrerelease,url
