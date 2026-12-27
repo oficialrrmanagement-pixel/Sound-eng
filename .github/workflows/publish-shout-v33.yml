@@ -1,0 +1,54 @@
+name: Team Duck SHOUT 1.0.13 macOS verified release
+on:
+  push:
+    branches: [release/shout-v33-arm64]
+    paths: [.github/workflows/publish-shout-v33.yml]
+permissions:
+  id-token: write
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and verify the notarized Apple Silicon disk image
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=td-shout-1013-release" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$auth"
+          endpoint="https://fnuchugrbwvmmtfbpboa.supabase.co/functions/v1/td-shout-1013-transfer"
+          name="Team-Duck-SHOUT-33-Apple-Silicon.dmg"
+          : > "$name"
+          for i in $(seq -w 0 11); do
+            curl -fsS --retry 3 -H "x-td-oidc: $auth" "$endpoint/arm-$i" -o part
+            cat part >> "$name"
+          done
+          test "$(stat -c%s "$name")" -eq "94264668"
+          echo "074f6c3bb9ba8e7bd4186f286114d8e8886c8c78646a50679cb27be4b79e6a38  $name" | sha256sum -c
+      - name: Validate release, upload as a draft and publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name' > tags
+          python3 -c 'import re; assert all(int(x)<33 for x in re.findall(r"^shout-v([0-9]+)$",open("tags").read(),re.M))'
+          gh release create shout-v33 --draft --target main --title 'Team Duck SHOUT 1.0.13' --notes $'Destaque: A+/A− e atalhos para ajustar o tamanho do texto; a última mensagem é destacada 50% maior em dourado.\nDestaque: Seguimento automático das novas mensagens, botão para voltar ao fim e preferência de tamanho guardada.\nDestaque: Melhorias de leitura também no Remote por QR Code; ajuste do filtro de música com manutenção da transcrição caso o classificador falhe.\n\nApple Silicon (build 33), assinada e notarizada pela Apple. Intel mantém 1.0.12 até validação de uma nova compilação. Validação de iPad físico pendente.'
+          gh release upload shout-v33 Team-Duck-SHOUT-33-Apple-Silicon.dmg
+          gh release view shout-v33 --json assets --jq '.assets | map({name,size,digest})' > assets.json
+          python3 - <<'PY'
+          import json
+          assets={a['name']:(a['size'],a['digest']) for a in json.load(open('assets.json'))}
+          assert assets=={'Team-Duck-SHOUT-33-Apple-Silicon.dmg':(94264668,'sha256:074f6c3bb9ba8e7bd4186f286114d8e8886c8c78646a50679cb27be4b79e6a38')}
+          PY
+          gh release edit shout-v33 --draft=false --prerelease=false --latest=false
+          gh release view shout-v33 --json name,isDraft,isPrerelease,url
+      - name: Remove private staging after publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=td-shout-1013-release" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$auth"
+          curl -fsS -X DELETE -H "x-td-oidc: $auth" "https://fnuchugrbwvmmtfbpboa.supabase.co/functions/v1/td-shout-1013-transfer/cleanup"
