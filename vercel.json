@@ -8,11 +8,11 @@
     },
     {
       "source": "/apple-touch-icon.png",
-      "destination": "/technical-apple-touch-180.png"
+      "destination": "/technical-apple-touch-180-sf2027.png"
     },
     {
       "source": "/favicon.ico",
-      "destination": "/technical-favicon.ico"
+      "destination": "/technical-favicon-sf2027.ico"
     }
   ],
   "headers": [
@@ -157,6 +157,51 @@
         {
           "key": "Cache-Control",
           "value": "no-store, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/technical-apple-touch-180-sf2027.png",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/technical-favicon-sf2027.ico",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/technical-icon-192-sf2027.png",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/technical-icon-512-sf2027.png",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/technical-maskable-512-sf2027.png",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
         }
       ]
     }
